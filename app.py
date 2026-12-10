@@ -3,6 +3,7 @@
 from contextlib import nullcontext
 from datetime import date
 from functools import partial
+from html import escape
 from math import ceil
 from pathlib import Path
 
@@ -30,6 +31,23 @@ from src.prediction import (
 APP_DIR = Path(__file__).resolve().parent
 MODEL_DIR = APP_DIR / "models"
 HOURLY_REFERENCE = APP_DIR / "data" / "hourly_demand_reference.csv"
+DATE_FORMAT = "%d %b %Y"
+MONTH_NUMBERS = {
+    name: number
+    for number, month in enumerate(
+        "january february march april may june july august september october november december".split(),
+        start=1,
+    )
+    for name in (month, month[:3])
+}
+# Distinct dteday values where holiday == 1 in the 2011–2012 UCI hour.csv.
+RECORDED_HOLIDAYS = tuple(date.fromisoformat(day) for day in (
+    "2011-01-17", "2011-02-21", "2011-04-15", "2011-05-30", "2011-07-04",
+    "2011-09-05", "2011-10-10", "2011-11-11", "2011-11-24", "2011-12-26",
+    "2012-01-02", "2012-01-16", "2012-02-20", "2012-04-16", "2012-05-28",
+    "2012-07-04", "2012-09-03", "2012-10-08", "2012-11-12", "2012-11-22",
+    "2012-12-25",
+))
 WEATHER_OPTIONS = {
     "Clear": (1, "☀️"),
     "Few Clouds": (1, "🌤️"),
@@ -40,7 +58,9 @@ WEATHER_OPTIONS = {
     "Heavy Rain": (4, "🌧️"),
     "Heavy Snow": (4, "🌨️"),
 }
-MODEL_COLORS = {DECISION_TREE: "#73D4FF", IMPROVED_KNN: "#FFC56D"}
+KNN_LABEL = "K-Nearest Neighbour Regression"
+MODEL_LABELS = {DECISION_TREE: DECISION_TREE, IMPROVED_KNN: KNN_LABEL}
+MODEL_COLORS = {DECISION_TREE: "#FFD66B", IMPROVED_KNN: "#D6ABFF"}
 HISTORICAL_AVERAGE = "Historical average"
 HISTORICAL_COLOR = "#B9C4D2"
 SERIES_DASHES = {DECISION_TREE: [1, 0], IMPROVED_KNN: [8, 4], HISTORICAL_AVERAGE: [2, 4]}
@@ -87,6 +107,8 @@ PAGE_STYLE = """
     --tile: #1c3043;
     --weather-highlight: #365d7e;
     --accent: #91d0fa;
+    --interaction-duration: 160ms;
+    --interaction-ring: color-mix(in srgb, var(--accent) 32%, transparent);
     background-color: var(--sky-bottom);
     background-image:
         radial-gradient(ellipse at 77% 0%, var(--sky-glow), transparent 55rem),
@@ -107,39 +129,130 @@ PAGE_STYLE = """
 .bike-header {
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
-    gap: 14px;
-    padding: 17px 20px;
+    gap: 18px;
+    padding: 22px 26px;
     color: #f0f6fc;
     background: var(--tile);
     border: 1px solid #88aec632;
 }
+.bike-header > div { min-width: 0; }
 .app-icon {
     display: grid;
     place-items: center;
-    width: 2.65rem;
-    height: 2.65rem;
+    flex: 0 0 3.25rem;
+    height: 3.25rem;
     border-radius: 10px;
     background: var(--weather-highlight);
-    font-size: 1.35rem;
+    font-size: 1.65rem;
 }
 .bike-header h1 {
     color: inherit;
-    font-size: clamp(1.15rem, 3.3vw, 1.6rem);
+    font-size: clamp(1.5rem, 3.4vw, 2.1rem);
     margin: 0;
     padding: 0;
 }
-.bike-header p { margin: .25rem 0 0; color: #b4cadb; font-size: .86rem; }
-.app-badge {
-    margin-left: auto;
-    padding: .4rem .65rem;
-    border-radius: 8px;
-    background: var(--weather-highlight);
-    color: #edf6ff;
-    font-size: .73rem;
-    font-weight: 700;
-    letter-spacing: .05em;
+.bike-header p { margin: .3rem 0 0; color: #b4cadb; font-size: 1rem; }
+.section-title {
+    margin: 0;
+    padding-block: 0;
 }
+.section-title::after {
+    content: "";
+    display: block;
+    width: 3rem;
+    height: 2px;
+    margin-top: .5rem;
+    background: var(--section-accent, var(--accent));
+    border-radius: 2px;
+}
+.section-title--historical { --section-accent: var(--kmeans-color); }
+.section-title--decision-tree { --section-accent: var(--decision-tree-color); }
+.section-title--knn { --section-accent: var(--knn-color); }
+.st-key-forecast-mode [data-testid="stWidgetLabel"] p {
+    font-size: 1.125rem;
+    font-weight: 700;
+}
+.st-key-forecast-mode [role="radiogroup"] {
+    gap: .5rem;
+    flex-wrap: wrap;
+}
+.st-key-forecast-mode [role="radiogroup"] > div {
+    flex: 0 0 min(10.5rem, calc((100% - .5rem) / 2));
+    min-width: 0;
+}
+.st-key-forecast-mode [role="radiogroup"] label {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 2.4rem;
+    justify-content: center;
+    margin: 0;
+    padding: .25rem .6rem;
+    border: 1px solid #8daac759;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background-color var(--interaction-duration), border-color var(--interaction-duration),
+        transform var(--interaction-duration);
+}
+.st-key-forecast-mode [role="radiogroup"] label p { font-size: 1rem; white-space: nowrap; }
+.st-key-forecast-mode [role="radiogroup"] label:has(input:checked) {
+    background: var(--weather-highlight);
+    border-color: var(--accent);
+}
+.st-key-forecast-mode [role="radiogroup"] label:has(input:checked) p {
+    font-weight: 700;
+}
+.st-key-scenario-panel :is(
+    [data-testid="stTextInputRootElement"],
+    [data-testid="stDateInputField"],
+    [data-testid="stSelectbox"] [role="group"]
+) {
+    transition: background-color var(--interaction-duration), border-color var(--interaction-duration),
+        box-shadow var(--interaction-duration);
+}
+.st-key-scenario-panel :is(
+    [data-testid="stTextInputRootElement"],
+    [data-testid="stDateInputField"],
+    [data-testid="stSelectbox"] [role="group"]
+):focus-within {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--interaction-ring);
+}
+.st-key-scenario-panel [data-testid="stSlider"] [data-rac]:has(> [data-testid="stSliderThumbValue"]) {
+    transition: box-shadow var(--interaction-duration);
+}
+.st-key-scenario-panel [data-testid="stSlider"] [data-rac]:has(> [data-testid="stSliderThumbValue"]):has(input:focus-visible) {
+    box-shadow: 0 0 0 4px var(--interaction-ring);
+}
+.st-key-weather_sensitivity label {
+    border-radius: 4px;
+    transition: color var(--interaction-duration);
+}
+.st-key-forecast-mode [role="radiogroup"] label:has(input:focus-visible),
+.st-key-weather_sensitivity label:has(input:focus-visible),
+[data-testid="stBaseButton-primary"]:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+}
+@media (hover: hover) {
+    .st-key-forecast-mode [role="radiogroup"] label:not(:has(input:checked)):hover {
+        background-color: color-mix(in srgb, var(--weather-highlight) 35%, var(--tile));
+        border-color: var(--accent);
+        transform: translateY(-1px);
+    }
+    .st-key-scenario-panel :is(
+        [data-testid="stTextInputRootElement"],
+        [data-testid="stDateInputField"],
+        [data-testid="stSelectbox"] [role="group"]
+    ):hover:not(:focus-within):not(:has(:disabled)) {
+        background-color: color-mix(in srgb, var(--weather-highlight) 75%, var(--tile));
+        border-color: color-mix(in srgb, var(--accent) 65%, #516b83);
+    }
+    .st-key-scenario-panel [data-testid="stSlider"] [data-rac]:has(> [data-testid="stSliderThumbValue"]):hover {
+        box-shadow: 0 0 0 4px var(--interaction-ring);
+    }
+    .st-key-weather_sensitivity label:has(input:not(:disabled)):hover { color: var(--accent); }
+}
+.st-key-forecast-mode [role="radiogroup"] label:active { transform: scale(.98); }
 .st-key-scenario-panel, .st-key-outlook-panel,
 .st-key-summary-panel, .st-key-history-panel {
     background: var(--tile);
@@ -179,9 +292,32 @@ PAGE_STYLE = """
 .st-key-summary-panel [data-testid="stMetricValue"] { font-size: 1.25rem; }
 [data-testid="stMetricLabel"] { color: #bfd0df; }
 [data-testid="stMetricValue"] { color: #f0f6fc; }
-[data-testid="stTabs"] [role="tab"] { color: #b9ccdc; }
+[data-testid="stTabs"] [role="tab"] {
+    color: #b9ccdc;
+    flex: 0 0 auto;
+    min-height: 2.8rem;
+    padding-inline: .6rem;
+}
+[data-testid="stTabs"] [role="tab"] p { font-size: 1.125rem; }
 [data-testid="stTabs"] [role="tab"]:hover { color: #edf4fb; }
-[data-testid="stTabs"] [role="tab"][aria-selected="true"] { color: var(--accent); }
+[data-testid="stTabs"] [role="tab"]:nth-of-type(1) { --tab-accent: var(--overall-color); }
+[data-testid="stTabs"] [role="tab"]:nth-of-type(2) { --tab-accent: var(--decision-tree-color); }
+[data-testid="stTabs"] [role="tab"]:nth-of-type(3) { --tab-accent: var(--knn-color); }
+[data-testid="stTabs"] [role="tab"]:nth-of-type(4) { --tab-accent: var(--kmeans-color); }
+[data-testid="stTabs"] [role="tab"][aria-selected="true"] {
+    color: var(--tab-accent);
+    box-shadow: inset 0 -2px var(--tab-accent);
+}
+[data-testid="stTabs"] [role="tab"][aria-selected="true"] p { font-weight: 700; }
+[data-testid="stTabs"] [role="tab"] .react-aria-SelectionIndicator {
+    background-color: var(--tab-accent);
+}
+.st-key-model-comparison [data-testid="stMarkdownContainer"] { overflow-x: auto; }
+.st-key-model-comparison table {
+    width: max-content;
+    max-width: none;
+    margin-inline: auto;
+}
 .outlook-placeholder {
     background: var(--sky-bottom);
     border: 1px dashed #698397;
@@ -193,15 +329,26 @@ PAGE_STYLE = """
     color: #bfd0df;
     text-align: center;
 }
-[data-testid="stBaseButton-primary"] {
+[data-testid="stBaseButton-primary"]:not(:disabled) {
     background-color: #2E7D32;
     border-color: #2E7D32;
     color: white;
+    transition: background-color var(--interaction-duration), border-color var(--interaction-duration),
+        box-shadow var(--interaction-duration), transform var(--interaction-duration);
 }
-[data-testid="stBaseButton-primary"]:hover {
-    background-color: #1B5E20;
-    border-color: #1B5E20;
-    color: white;
+@media (hover: hover) {
+    [data-testid="stBaseButton-primary"]:not(:disabled):hover {
+        background-color: #337F3B;
+        border-color: #5CA963;
+        box-shadow: 0 3px 8px #0b171f66;
+        transform: translateY(-1px);
+    }
+}
+[data-testid="stBaseButton-primary"]:not(:disabled):active {
+    background-color: #25682b;
+    border-color: #25682b;
+    box-shadow: none;
+    transform: translateY(1px);
 }
 .prediction-overview h3 {
     color: #dce9f4;
@@ -226,6 +373,16 @@ PAGE_STYLE = """
 .prediction-overview dd { color: #f0f6fc; margin: .2rem 0 0; }
 .prediction-overview strong { font-size: clamp(1.3rem, 3.6vw, 2rem); }
 .prediction-overview .prediction-unit { color: #c9dbea; font-size: .8rem; }
+@keyframes forecast-reveal {
+    from { opacity: 0; transform: translateY(7px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+.prediction-overview dl > div,
+[data-testid="stTabs"] [data-testid="stMetric"],
+.st-key-period-totals [data-testid="stMetric"] {
+    animation: var(--forecast-entrance, none);
+}
+.prediction-overview dl > div + div { animation-delay: 65ms; }
 /* The app keeps its dark blue surfaces even when Streamlit's light theme is selected. */
 html[data-theme="light"] .stApp h1,
 html[data-theme="light"] .stApp h2,
@@ -243,7 +400,12 @@ html[data-theme="light"] .stApp [data-testid="stCaptionContainer"] {
     color: #bfd0df;
 }
 @media (prefers-reduced-motion: reduce) {
-    [data-testid="stAppViewContainer"] { transition: none; }
+    [data-testid="stAppViewContainer"] {
+        --interaction-duration: 0ms;
+        transition: none;
+    }
+    [data-testid="stBaseButton-primary"]:not(:disabled):is(:hover, :active) { transform: none; }
+    .st-key-forecast-mode [role="radiogroup"] label:is(:hover, :active) { transform: none; }
 }
 @media (max-width: 900px) {
     [data-testid="stHorizontalBlock"]:has(.st-key-outlook-panel) {
@@ -265,7 +427,10 @@ html[data-theme="light"] .stApp [data-testid="stCaptionContainer"] {
 }
 @media (max-width: 520px) {
     .stMainBlockContainer { padding-top: 2.1rem; }
-    .app-badge { margin-left: 0; }
+    .bike-header { gap: 12px; padding: 16px; }
+    .app-icon { flex-basis: 2.75rem; height: 2.75rem; font-size: 1.45rem; }
+    .st-key-forecast-mode [role="radiogroup"] label { padding-inline: .28rem; }
+    .st-key-forecast-mode [role="radiogroup"] label > div { column-gap: .35rem; }
 }
 </style>
 """
@@ -276,12 +441,78 @@ def apply_weather_palette(weather):
     st.html(f'<style>[data-testid="stAppViewContainer"] {{ {palette} }}</style>')
 
 
+def section_title(title, *, level=2, accent=None):
+    modifier = f" section-title--{accent}" if accent else ""
+    st.html(f'<h{level} class="section-title{modifier}">{escape(title)}</h{level}>')
+
+
 def includes_june_to_august(start, end):
     """Check whether an inclusive date range overlaps June through August."""
     return any(
         start <= date(year, 8, 31) and end >= date(year, 6, 1)
         for year in range(start.year, end.year + 1)
     )
+
+
+def parse_calendar_date(text):
+    parts = (text or "").replace("/", " ").replace("-", " ").lower().split()
+    if len(parts) != 3:
+        return None
+    first, month, last = parts
+    year, day = (first, last) if len(first) == 4 else (last, first)
+    month = str(MONTH_NUMBERS.get(month, month))
+    if len(year) != 4 or not all(part.isdecimal() for part in (year, month, day)):
+        return None
+    try:
+        return date(int(year), int(month), int(day))
+    except ValueError:
+        return None
+
+
+def calendar_date(label, default, *, key):
+    """Let users submit a full date by keyboard or select it from the calendar."""
+    text_key = f"{key}_text"
+    calendar_key = f"{key}_calendar"
+
+    def sync_typed_date():
+        selected = parse_calendar_date(st.session_state[text_key])
+        valid = selected is not None and MIN_DATE <= selected <= MAX_DATE
+        st.session_state[calendar_key] = selected if valid else None
+        if valid:
+            st.session_state[text_key] = selected.strftime(DATE_FORMAT)
+
+    def sync_calendar_date():
+        selected = st.session_state[calendar_key]
+        st.session_state[text_key] = selected.strftime(DATE_FORMAT) if selected is not None else ""
+
+    input_col, calendar_col = st.columns([4, 2], vertical_alignment="bottom")
+    text = input_col.text_input(
+        label,
+        value=None if text_key in st.session_state else default.strftime(DATE_FORMAT),
+        key=text_key,
+        placeholder="04 Jul 2012",
+        help="Enter any date in 2011–2012. Examples: 05 Jul 2012, 05/07/2012, "
+        "05 07 2012, or 2012-07-05. Press Enter to apply it, or use the calendar icon.",
+        on_change=sync_typed_date,
+    )
+    # With an existing key, "today" tells Streamlit to use the stored date as its default.
+    calendar_col.date_input(
+        f"Calendar for {label.lower()}",
+        "today" if calendar_key in st.session_state else default,
+        MIN_DATE,
+        MAX_DATE,
+        key=calendar_key,
+        format="DD/MM/YYYY",
+        label_visibility="collapsed",
+        on_change=sync_calendar_date,
+    )
+    selected = parse_calendar_date(text)
+    if text and selected is None:
+        st.error(f"{label}: enter a valid date using day–month–year or YYYY-MM-DD.")
+    elif selected is not None and not MIN_DATE <= selected <= MAX_DATE:
+        st.error(f"{label}: date must be between {MIN_DATE:{DATE_FORMAT}} and {MAX_DATE:{DATE_FORMAT}}.")
+        return None
+    return selected
 
 
 def prediction_overview(forecasts, day, hour):
@@ -292,11 +523,12 @@ def prediction_overview(forecasts, day, hour):
             if model in forecasts else "Unavailable"
         )
         rows.append(
-            f'<div style="--model-color:{MODEL_COLORS[model]}"><dt>{model}</dt><dd>{value}</dd></div>'
+            f'<div style="--model-color:{MODEL_COLORS[model]}">'
+            f'<dt>{MODEL_LABELS[model]}</dt><dd>{value}</dd></div>'
         )
     st.html(
         f'<section class="prediction-overview" aria-labelledby="forecast-overview-title">'
-        f'<h3 id="forecast-overview-title">Forecasts for {day:%d %b %Y} · {hour:02d}:00</h3>'
+        f'<h3 id="forecast-overview-title">Forecasts for {day:{DATE_FORMAT}} · {hour:02d}:00</h3>'
         f'<dl>{"".join(rows)}</dl></section>'
     )
 
@@ -320,15 +552,16 @@ def comparison_table(forecasts, hour):
     for model_name, values in forecasts.items():
         stats = model_day_stats(values, hour)
         rows.append(
-            f"| {model_name} | {stats['selected']:,.0f} | {stats['peak_hour']:02d}:00 | "
+            f"| {MODEL_LABELS[model_name]} | {stats['selected']:,.0f} | {stats['peak_hour']:02d}:00 | "
             f"{stats['peak']:,.0f} | {stats['total']:,.0f} |"
         )
-    st.markdown("\n".join([
-        "| Model | Selected hour (bikes/hour) | Forecast peak time | "
-        "Forecast peak (bikes/hour) | 24-hour total (rentals) |",
-        "|---|---:|---:|---:|---:|",
-        *rows,
-    ]))
+    with st.container(key="model-comparison"):
+        st.markdown("\n".join([
+            "| Model | Selected hour (bikes/hour) | Forecast peak time | "
+            "Forecast peak (bikes/hour) | 24-hour total (rentals) |",
+            "|---|---:|---:|---:|---:|",
+            *rows,
+        ]))
 
 
 def pretty_feature_name(name):
@@ -361,7 +594,7 @@ def pretty_feature_name(name):
 
 def decision_tree_notes():
     """Show the top encoded predictors from the frozen Decision Tree bundle."""
-    st.subheader("What drives the Decision Tree")
+    section_title("What drives the Decision Tree", level=3, accent="decision-tree")
     try:
         artifact = load_model(DECISION_TREE, MODEL_DIR)
         names = list(artifact["pipeline"].get_feature_names_out())
@@ -403,8 +636,8 @@ def decision_tree_notes():
 
 
 def knn_notes():
-    """Describe the fitted Improved KNN pipeline without changing it."""
-    st.subheader("Improved KNN configuration")
+    """Describe the fitted nearest neighbour pipeline."""
+    section_title(f"{KNN_LABEL} configuration", level=3, accent="knn")
     st.markdown(
         """
         | Setting | Value |
@@ -422,8 +655,7 @@ def knn_notes():
         "quantity and is not directly comparable to the tree's split importance."
     )
     st.caption(
-        "Configuration read from the frozen Improved KNN pipeline. "
-        "Test performance is exploratory: RMSE 82.91, MAE 56.32, R² 0.8585."
+        "This is the tuned configuration used for the forecasts."
     )
 
 
@@ -435,7 +667,7 @@ def weather_sensitivity_controls(day, *, days, mode):
     with st.expander("Where do the weather defaults come from?"):
         st.write(
             "The defaults come from observed 2011–2012 Capital Bikeshare weather in "
-            "`hour.csv`, the same source dataset used to train Decision Tree and Improved KNN. "
+            f"`hour.csv`, the same source dataset used to train Decision Tree and {KNN_LABEL}. "
             "For each date, we averaged the available hourly weather readings. Then, for "
             "each consecutive 7-day window within a season, we calculated half the spread "
             "of the daily averages: (highest − lowest) ÷ 2. The defaults are the rounded "
@@ -450,12 +682,17 @@ def weather_sensitivity_controls(day, *, days, mode):
     if not enabled or unavailable:
         return None
 
-    season = ("Winter", "Spring", "Summer", "Autumn")[(day.month % 12) // 3]
+    season, months = (
+        ("Winter", "December–February"),
+        ("Spring", "March–May"),
+        ("Summer", "June–August"),
+        ("Autumn", "September–November"),
+    )[(day.month % 12) // 3]
     defaults = SENSITIVITY_SEASON_DEFAULTS[season]
     date_label = "start date" if mode == "Date range" else "selected date"
     st.caption(
-        f"Starting values use the {date_label}’s season ({season}). "
-        "Temperature, humidity and wind vary together; the selected weather situation stays fixed."
+        f"Defaults come from historical {months} weather variation, based on the {date_label}. "
+        "The selected weather situation stays fixed."
     )
     cols = st.columns(3)
     return (
@@ -495,7 +732,9 @@ def score_weather_scenarios(predict, settings, weather):
         )
         outputs[scenario_name] = forecasts
         for model_name, error in failures.items():
-            label = model_name if scenario_name == "Base" else f"{model_name} · {scenario_name}"
+            label = MODEL_LABELS[model_name]
+            if scenario_name != "Base":
+                label = f"{label} · {scenario_name}"
             errors[label] = error
 
     base = outputs["Base"]
@@ -517,6 +756,18 @@ def submitted_forecasts(submitted, key, inputs, ready, button, predict, settings
         with progress:
             forecasts, errors, scenarios = score_weather_scenarios(predict, settings, weather)
         st.session_state[key] = (inputs, forecasts, errors, scenarios)
+        if forecasts:
+            st.html(
+                """
+                <style>
+                @media (prefers-reduced-motion: no-preference) {
+                    [data-testid="stAppViewContainer"] {
+                        --forecast-entrance: forecast-reveal 300ms ease-out backwards;
+                    }
+                }
+                </style>
+                """
+            )
         return forecasts, errors, scenarios
 
     last = st.session_state.get(key)
@@ -546,7 +797,7 @@ def hourly_forecasts(day, *, holiday, weathersit, temp_c, humidity_pct, wind_kmh
             forecasts[model_name] = daily.sort_values("Hour")["Predicted Demand"].tolist()
         except ModuleNotFoundError as exc:
             errors[model_name] = (
-                "Improved KNN requires src/knn_features.py from Task 4.2 Part B."
+                f"{KNN_LABEL} requires src/knn_features.py from Task 4.2 Part B."
                 if exc.name == "src.knn_features"
                 else f"Missing model dependency: {exc.name}."
             )
@@ -555,7 +806,7 @@ def hourly_forecasts(day, *, holiday, weathersit, temp_c, humidity_pct, wind_kmh
     return forecasts, errors
 
 
-def period_forecasts(start_date, end_date, *, weathersit, temp_c, humidity_pct, wind_kmh):
+def period_forecasts(start_date, end_date, *, holidays, weathersit, temp_c, humidity_pct, wind_kmh):
     """Score every hour in the range with the shared predict_period() backend."""
     period_hourly, errors = {}, {}
     for model_name in MODEL_FILES:
@@ -569,10 +820,11 @@ def period_forecasts(start_date, end_date, *, weathersit, temp_c, humidity_pct, 
                 temp_c=temp_c,
                 humidity_pct=humidity_pct,
                 wind_kmh=wind_kmh,
+                holidays=holidays,
             )
         except ModuleNotFoundError as exc:
             errors[model_name] = (
-                "Improved KNN requires src/knn_features.py from Task 4.2 Part B."
+                f"{KNN_LABEL} requires src/knn_features.py from Task 4.2 Part B."
                 if exc.name == "src.knn_features"
                 else f"Missing model dependency: {exc.name}."
             )
@@ -596,29 +848,38 @@ def daily_totals_from_hourly(period_hourly):
 def period_outlook(period_hourly, *, scenarios=None):
     """Show daily totals and the total for the whole selected range."""
     daily_totals = daily_totals_from_hourly(period_hourly)
-    st.subheader("Daily demand outlook")
+    section_title("Daily demand forecast", level=3)
     st.caption(
         "Each day is 24 system-wide hourly predictions with the same weather inputs, "
         "summed to a daily total. The weather is a fixed assumption, not a daily forecast."
     )
     columns = [
-        daily.rename(columns={"Daily total": model_name}).set_index("Date")
+        daily.rename(columns={"Daily total": MODEL_LABELS[model_name]}).set_index("Date")
         for model_name, daily in daily_totals.items()
     ]
     table = pd.concat(columns, axis=1).sort_index()
-    st.dataframe(table.style.format("{:,.0f}"), width="stretch")
-    metric_cols = st.columns(len(daily_totals))
-    for metric_col, (model_name, daily) in zip(metric_cols, daily_totals.items()):
-        metric_col.metric(
-            f"{model_name} · period total",
-            f"{daily['Daily total'].sum():,.0f} rentals",
-        )
+    st.dataframe(
+        table.round().astype("int64").reset_index(),
+        column_config={
+            "Date": st.column_config.DateColumn(format="DD MMM YYYY"),
+            **{model: st.column_config.NumberColumn(format="localized") for model in table},
+        },
+        hide_index=True,
+        width="stretch",
+    )
+    with st.container(key="period-totals"):
+        metric_cols = st.columns(len(daily_totals))
+        for metric_col, (model_name, daily) in zip(metric_cols, daily_totals.items()):
+            metric_col.metric(
+                f"{MODEL_LABELS[model_name]} · period total",
+                f"{daily['Daily total'].sum():,.0f} rentals",
+            )
     if scenarios:
         range_parts = []
         for model_name, results in scenarios.items():
             totals = [hourly["Predicted Demand"].sum() for hourly in results.values()]
             range_parts.append(
-                f"**{model_name}:** {min(totals):,.0f}–{max(totals):,.0f} rentals"
+                f"**{MODEL_LABELS[model_name]}:** {min(totals):,.0f}–{max(totals):,.0f} rentals"
             )
         st.caption(
             "Weather sensitivity across the three scenarios: " + " · ".join(range_parts)
@@ -626,8 +887,7 @@ def period_outlook(period_hourly, *, scenarios=None):
         )
     st.caption(
         "Period totals are the sum of every hourly prediction in the selected range. "
-        "Public holidays are not applied in date-range mode; working-day status follows "
-        "each date's weekday."
+        "Working-day status uses each date's weekday and recorded public-holiday flag."
     )
 
 
@@ -654,9 +914,9 @@ def fleet_daily_summary(hourly, *, method, rides_per_bike, ride_minutes, utiliza
 
 def fleet_preparation(period_hourly, *, scenarios=None):
     """Turn the period demand forecasts into a rough daily bicycle estimate."""
-    st.subheader("Fleet preparation (illustrative estimate)")
+    section_title("Fleet preparation (illustrative estimate)", level=3)
     st.caption(
-        "Translate the DT and KNN demand forecasts into a rough number of bicycles "
+        "Translate the demand forecasts into a rough number of bicycles "
         "to prepare for each day. This is a planning illustration, not a model output. "
         "Each weather scenario is fixed across the selected dates."
     )
@@ -686,14 +946,32 @@ def fleet_preparation(period_hourly, *, scenarios=None):
             help="How many times one bike is rented on an average day.",
         )
         buffer_pct = control_cols[1].slider("Safety buffer (%)", 0, 50, 15, 5)
+        st.caption(
+            f"Uses the entire day's forecast. Each bike is assumed to handle {rides_per_bike:g} rentals "
+            f"that day: daily rentals ÷ {rides_per_bike:g} × (1 + {buffer_pct}% buffer), rounded up."
+        )
+        st.markdown(
+            "**Example with default settings:** 7,000 rentals ÷ 5 rentals per bike "
+            "× 1.15 (15% buffer) = **1,610 bikes**."
+        )
     else:
         ride_minutes = control_cols[0].slider(
             "Average ride duration (minutes)", 10, 120, 30, 5,
         )
         utilization = control_cols[1].slider(
             "Target bike utilization (%)", 40, 100, 70, 5,
+            help="The share of the prepared fleet that can be in use at once during the peak hour.",
         )
         buffer_pct = control_cols[2].slider("Safety buffer (%)", 0, 50, 15, 5)
+        st.caption(
+            f"Uses each day's highest hourly forecast. With {ride_minutes}-minute rides and "
+            f"{utilization}% of bikes in use at once: peak rentals/hour × {ride_minutes} ÷ 60 ÷ "
+            f"{utilization}% × (1 + {buffer_pct}% buffer), rounded up."
+        )
+        st.markdown(
+            "**Example with default settings:** 700 rentals/hour × 30/60 hours ≈ 350 bikes in use. "
+            "350 ÷ 0.70 (target utilization) × 1.15 (15% buffer) = **575 bikes**."
+        )
 
     summarize = partial(
         fleet_daily_summary, method=method, rides_per_bike=rides_per_bike,
@@ -719,37 +997,50 @@ def fleet_preparation(period_hourly, *, scenarios=None):
     dates = sorted({day for daily in daily_by_model.values() for day in daily.index})
     rows = []
     for day in dates:
-        row = {"Date": day.strftime("%d %b %Y")}
+        row = {"Date": day.strftime(DATE_FORMAT)}
         for model_name, daily in daily_by_model.items():
+            label = MODEL_LABELS[model_name]
             match = daily.loc[day]
-            row[f"{model_name} daily rentals"] = f"{match['Daily total']:,.0f}"
-            row[f"{model_name} peak"] = (
+            row[f"{label} daily rentals"] = f"{match['Daily total']:,.0f}"
+            row[f"{label} peak"] = (
                 f"{int(match['Peak hour']):02d}:00 · {match['Peak demand']:,.0f}"
             )
             needed = f"{match['Bikes needed']:,.0f}"
             if model_name in fleet_ranges:
                 bounds = fleet_ranges[model_name].loc[day]
                 needed += f" ({bounds['Low']:,.0f}–{bounds['High']:,.0f})"
-            row[f"{model_name} bikes needed"] = needed
+            row[f"{label} bikes needed"] = needed
         rows.append(row)
     st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
 
     fleet_series = pd.concat(
         [
-            daily.reset_index().assign(Model=model_name)[["Date", "Model", "Bikes needed"]]
+            daily.reset_index().assign(Model=MODEL_LABELS[model_name])[["Date", "Model", "Bikes needed"]]
             for model_name, daily in daily_by_model.items()
         ],
         ignore_index=True,
     )
     fleet_series["Date"] = pd.to_datetime(fleet_series["Date"])
-    x = alt.X("Date:T", title="Date", axis=alt.Axis(format="%d %b"))
+    zoom = st.checkbox("Zoom in on day-to-day differences", key="fleet_axis_zoom")
+    if zoom:
+        st.caption("Zoomed view: the vertical axis may start above zero. Fleet estimates are unchanged.")
+    y_scale = alt.Scale(zero=not zoom)
+    x = alt.X(
+        "Date:T",
+        title="Date",
+        axis=alt.Axis(
+            format=DATE_FORMAT,
+            tickCount=alt.TimeIntervalStep(interval="day", step=ceil(len(dates) / 8)),
+            labelOverlap="greedy",
+        ),
+    )
     color = alt.Color(
         "Model:N",
         scale=alt.Scale(
-            domain=list(daily_by_model),
+            domain=[MODEL_LABELS[name] for name in daily_by_model],
             range=[MODEL_COLORS[name] for name in daily_by_model],
         ),
-        legend=alt.Legend(title=None, orient="top", symbolOpacity=1, symbolSize=100),
+        legend=alt.Legend(title=None, orient="top", labelFontSize=15, labelLimit=280, symbolOpacity=1, symbolSize=100),
     )
     chart = (
         alt.Chart(fleet_series)
@@ -759,11 +1050,11 @@ def fleet_preparation(period_hourly, *, scenarios=None):
             y=alt.Y(
                 "Bikes needed:Q",
                 title="Bikes needed",
-                scale=alt.Scale(zero=True),
+                scale=y_scale,
             ),
             color=color,
             tooltip=[
-                alt.Tooltip("Date:T", format="%d %b %Y", title="Date"),
+                alt.Tooltip("Date:T", format=DATE_FORMAT, title="Date"),
                 alt.Tooltip("Model:N", title="Model"),
                 alt.Tooltip("Bikes needed:Q", format=",.0f", title="Bikes needed"),
             ],
@@ -771,14 +1062,14 @@ def fleet_preparation(period_hourly, *, scenarios=None):
     )
     if fleet_ranges:
         band_frame = pd.concat(
-            [bounds.reset_index().assign(Model=name) for name, bounds in fleet_ranges.items()],
+            [bounds.reset_index().assign(Model=MODEL_LABELS[name]) for name, bounds in fleet_ranges.items()],
             ignore_index=True,
         )
         band_frame["Date"] = pd.to_datetime(band_frame["Date"])
         band = alt.Chart(band_frame)
         band = band.mark_rule(strokeWidth=5, opacity=0.4) if len(dates) == 1 else band.mark_area(opacity=0.16)
         chart = band.encode(
-            x=x, y=alt.Y("Low:Q", title="Bikes needed"), y2="High:Q", color=color,
+            x=x, y=alt.Y("Low:Q", title="Bikes needed", scale=y_scale), y2="High:Q", color=color,
         ) + chart
         st.caption("Base bikes needed is shown first. Parentheses and chart bands show the min–max across the three weather scenarios.")
     st.altair_chart(
@@ -790,24 +1081,13 @@ def fleet_preparation(period_hourly, *, scenarios=None):
     for metric_col, (model_name, daily) in zip(metric_cols, daily_by_model.items()):
         peak_date = daily["Bikes needed"].idxmax()
         metric_col.metric(
-            f"{model_name} · highest day ({peak_date:%d %b})",
+            f"{MODEL_LABELS[model_name]} · highest day ({peak_date:{DATE_FORMAT}})",
             f"{daily.at[peak_date, 'Bikes needed']:,.0f} bikes",
         )
         if model_name in fleet_ranges:
             bounds = fleet_ranges[model_name].loc[peak_date]
             metric_col.caption(f"Range on this date: {bounds['Low']:,.0f}–{bounds['High']:,.0f} bikes")
 
-    if method == "Daily turnover":
-        st.caption(
-            f"Formula: daily rentals ÷ {rides_per_bike:g} rentals per bike per day × "
-            f"(1 + {buffer_pct}% buffer), rounded up. Assumes every bike is available all day."
-        )
-    else:
-        st.caption(
-            f"Formula: daily peak bikes/hour × {ride_minutes} min ÷ 60 ÷ "
-            f"{utilization}% target utilization × (1 + {buffer_pct}% buffer), rounded up. "
-            "Uses each day's highest hourly prediction."
-        )
     st.caption(
         "The estimate ignores station-level distribution, maintenance, rebalancing, and "
         "bike availability. K-Means is historical context only and is not used in this calculation."
@@ -830,23 +1110,25 @@ def hourly_outlook(
     *,
     height=275,
     title="Hourly demand outlook",
+    title_accent=None,
     show_peak_summary=True,
     scenario_series=None,
 ):
     if title:
-        st.subheader(title)
+        section_title(title, level=3, accent=title_accent)
     show_scenarios = bool(scenario_series)
     if show_scenarios:
-        st.caption(
-            "The solid line is the base forecast. The dashed scenario lines change temperature, "
-            "humidity and wind, with the same weather situation for all 24 hours."
+        st.markdown(
+            "**Solid line:** base forecast. **Dashed weather scenarios:** vary temperature, "
+            "humidity and wind while keeping the selected weather situation fixed."
         )
     else:
-        st.caption(
+        st.markdown(
             "All 24 hours use the same temperature, humidity, wind and weather situation you entered."
         )
     forecast_series = (
         pd.DataFrame(forecasts)
+        .rename(columns=MODEL_LABELS)
         .rename_axis("Hour")
         .reset_index()
         .melt(id_vars="Hour", var_name="Series", value_name="Rentals")
@@ -854,8 +1136,8 @@ def hourly_outlook(
     forecast_series["Time"] = forecast_series["Hour"].map("{:02d}:00".format)
     peaks = forecast_series.loc[forecast_series.groupby("Series", sort=False)["Rentals"].idxmax()]
     line_series = forecast_series
-    colors = {name: MODEL_COLORS[name] for name in forecasts}
-    dashes = dict(SERIES_DASHES)
+    colors = {MODEL_LABELS[name]: MODEL_COLORS[name] for name in forecasts}
+    dashes = {MODEL_LABELS.get(name, name): dash for name, dash in SERIES_DASHES.items()}
     if history is not None:
         historical_series = (
             history["mean_rentals"].rename("Rentals").rename_axis("Hour")
@@ -875,7 +1157,7 @@ def hourly_outlook(
         scenario_frame["Time"] = scenario_frame["Hour"].map("{:02d}:00".format)
         line_series = pd.concat([line_series, scenario_frame], ignore_index=True)
         colors.update(SCENARIO_COLORS)
-        dashes.update({name: [1, 0] for name in forecasts})
+        dashes.update({MODEL_LABELS[name]: [1, 0] for name in forecasts})
         dashes.update({"Warm & dry": [6, 4], "Cool & wet": [3, 3]})
         band = pd.DataFrame({"Low": scenarios.min(axis=1), "High": scenarios.max(axis=1)}).reset_index()
 
@@ -893,7 +1175,7 @@ def hourly_outlook(
         color=alt.Color(
             "Series:N",
             scale=alt.Scale(domain=list(colors), range=list(colors.values())),
-            legend=alt.Legend(title=None, orient="top", symbolOpacity=1, symbolSize=100),
+            legend=alt.Legend(title=None, orient="top", labelFontSize=15, labelLimit=280, symbolOpacity=1, symbolSize=100),
         ),
         tooltip=["Series:N", "Time:N", alt.Tooltip("Rentals:Q", format=",.1f", title="Bikes/hour")],
     )
@@ -926,12 +1208,12 @@ def hourly_outlook(
         chart.properties(height=height, background="transparent").configure_view(stroke=None),
         width="stretch",
     )
-    st.caption(
+    st.markdown(
         f"Vertical guide: selected hour ({selected_hour:02d}:00). "
         "Diamonds: base forecast peak (earliest hour if tied)."
     )
     if show_scenarios:
-        st.caption(
+        st.markdown(
             f"Shaded band = min–max across {len(scenario_series)} weather scenarios. "
             "Illustrative, not a probability interval."
         )
@@ -966,7 +1248,7 @@ def historical_comparison(estimates, hour, workingday, history):
         "Matches the hour and day type across all recorded weather conditions."
     )
     comparison = [
-        f"| {model} | {estimate:,.1f} | {100 * (estimate / mean_rentals - 1):+.1f}% |"
+        f"| {MODEL_LABELS[model]} | {estimate:,.1f} | {100 * (estimate / mean_rentals - 1):+.1f}% |"
         for model, estimate in estimates.items()
     ]
     st.markdown("\n".join([
@@ -978,7 +1260,7 @@ def historical_comparison(estimates, hour, workingday, history):
 
 
 def selected_weather(day, hour, *, weather_option, temp, humidity, wind):
-    selected_time = f"{day:%d %b %Y} · {hour:02d}:00" if day else "Date not selected"
+    selected_time = f"{day:{DATE_FORMAT}} · {hour:02d}:00" if day else "Date not selected"
     _, icon = WEATHER_OPTIONS[weather_option]
     st.html(
         f"""
@@ -1058,7 +1340,7 @@ def overall_summary(
         for model_name, results in scenarios.items():
             totals = [sum(values) for values in results.values()]
             sensitivity_rows.append({
-                "Model": model_name,
+                "Model": MODEL_LABELS[model_name],
                 "24-hour total (Base)": f"{sum(results['Base']):,.0f}",
                 "Scenario range": f"{min(totals):,.0f} – {max(totals):,.0f}",
             })
@@ -1084,7 +1366,8 @@ def overall_summary(
 def model_summary(model_name, values, day, hour, workingday, *, scenario_series=None):
     """One model tab: selected hour, peak, daily total and a large 24-hour chart."""
     stats = model_day_stats(values, hour)
-    st.subheader(f"{model_name} · {day:%d %b %Y}")
+    accent = "decision-tree" if model_name == DECISION_TREE else "knn"
+    section_title(f"{MODEL_LABELS[model_name]} · {day:{DATE_FORMAT}}", level=3, accent=accent)
     metric_cols = st.columns(4)
     metric_cols[0].metric(
         f"Selected hour · {hour:02d}:00",
@@ -1094,18 +1377,18 @@ def model_summary(model_name, values, day, hour, workingday, *, scenario_series=
     metric_cols[2].metric("Forecast peak", f"{stats['peak']:,.0f} bikes/hour")
     metric_cols[3].metric("24-hour total", f"{stats['total']:,.0f} rentals")
     if model_name == DECISION_TREE:
-        st.caption("Test performance: RMSE 87.02 · MAE 57.54 · R² 0.844.")
+        st.markdown("**Test performance:** RMSE 87.02 · MAE 57.54 · R² 0.844.")
     else:
-        st.caption(
-            "Test performance (exploratory): RMSE 82.91 · MAE 56.32 · R² 0.8585."
+        st.markdown(
+            "**Test performance (exploratory):** RMSE 82.91 · MAE 56.32 · R² 0.8585."
         )
     if scenario_series:
         totals = [sum(scenario_values) for scenario_values in scenario_series.values()]
         selected = [scenario_values[hour] for scenario_values in scenario_series.values()]
-        st.caption(
-            f"Weather sensitivity across {len(scenario_series)} scenarios: "
+        st.markdown(
+            f"**Weather sensitivity across {len(scenario_series)} scenarios:** "
             f"selected hour {min(selected):,.0f}–{max(selected):,.0f} bikes/hour · "
-            f"24-hour total {min(totals):,.0f}–{max(totals):,.0f} rentals. "
+            f"24-hour total {min(totals):,.0f}–{max(totals):,.0f} rentals.  \n"
             "Illustrative, not a probability interval."
         )
     history = historical_day_profile(workingday)
@@ -1114,7 +1397,8 @@ def model_summary(model_name, values, day, hour, workingday, *, scenario_series=
         hour,
         history,
         height=500,
-        title="24-hour demand outlook",
+        title="24-hour demand forecast",
+        title_accent=accent,
         show_peak_summary=False,
         scenario_series=scenario_series,
     )
@@ -1127,8 +1411,8 @@ def model_summary(model_name, values, day, hour, workingday, *, scenario_series=
 
 def kmeans_profiles():
     """Show the historical K-Means profiles in either prediction mode."""
-    st.subheader("K-Means · historical demand profiles")
-    st.caption("Ooi Ern Kee · Task 4.3 · 12,165 historical training hours")
+    section_title("K-Means · historical demand profiles", level=3, accent="historical")
+    st.caption("Based on 12,165 historical training hours.")
     st.write(
         "K-means grouped past hours with similar calendar and weather conditions. "
         "Rental counts were used only after fitting to describe the groups, so these are "
@@ -1195,7 +1479,7 @@ def kmeans_profiles():
 
     silhouette_col, weather_col = st.columns(2)
     with silhouette_col:
-        st.markdown("**Silhouette by group**")
+        section_title("Silhouette by group", level=4, accent="historical")
         st.markdown(
             """
             | Group | Mean silhouette | Median silhouette | Negative hours |
@@ -1206,7 +1490,7 @@ def kmeans_profiles():
             """
         )
     with weather_col:
-        st.markdown("**Weather composition (% of hours)**")
+        section_title("Weather composition (% of hours)", level=4, accent="historical")
         st.markdown(
             """
             | Group | Clear / few clouds | Mist / cloudy | Light rain / snow | Heavy rain / snow |
@@ -1222,7 +1506,7 @@ def kmeans_profiles():
         "Across five random seeds, cluster agreement (ARI) was 0.99897–0.99923."
     )
 
-    st.markdown("**Summer, clear or few-cloud conditions (historical)**")
+    section_title("Summer, clear or few-cloud conditions (historical)", level=4, accent="historical")
     st.markdown(
         """
         | Day type | Observed days | Observed hours | Average peak hour |
@@ -1244,52 +1528,66 @@ def render_prototype():
         <header class="bike-header">
           <span class="app-icon" aria-hidden="true">🚲</span>
           <div>
-            <h1>Bike Rental Demand Prediction</h1>
-            <p>Capital Bikeshare Decision Support Prototype</p>
+            <h1>Bike Rental Demand Forecast</h1>
+            <p>Capital Bikeshare · Decision Support Prototype</p>
           </div>
-          <span class="app-badge">SYSTEM-WIDE DEMAND</span>
         </header>
         """
     )
-    st.caption("Explore system-wide rental demand for a 2011–2012 scenario.")
+    st.markdown("Explore network-wide rental demand for 2011–2012 scenarios.")
 
     with st.container(border=True, key="scenario-panel"):
         mode = st.radio(
-            "Prediction mode",
+            "Choose a forecast mode",
             ("Single day", "Date range"),
             horizontal=True,
+            key="forecast-mode",
             help="Date range sums 24 hourly predictions per day across the selected period.",
         )
+        st.markdown("**Choose dates → Set weather → Run forecast**")
         calendar_col, weather_col = st.columns(2, gap="large")
         days = 0
+        holidays = ()
+        holiday_dates = ""
         with calendar_col:
-            st.subheader("1. Calendar Information")
+            section_title("Date & time" if mode == "Single day" else "Dates")
             if mode == "Single day":
                 start_date = end_date = None
-                calendar_left, calendar_right = st.columns(2)
-                day = calendar_left.date_input("📅 Date", date(2012, 6, 15), MIN_DATE, MAX_DATE)
-                hour = calendar_right.selectbox(
+                day = calendar_date("Date", date(2012, 6, 15), key="single_day")
+                hour = st.selectbox(
                     "🕗 Hour", range(24), index=8, format_func=lambda h: f"{h:02d}:00",
                 )
-                holiday = st.checkbox(
-                    "🎉 Treat this date as a public holiday",
-                    help="Set the holiday status for this scenario. The app does not look up historical holidays.",
+                holiday_setting = st.selectbox(
+                    "Public holiday setting",
+                    ("Use recorded status", "Treat as public holiday", "Treat as non-holiday"),
+                    help="Recorded status comes from the 2011–2012 hour.csv dataset. "
+                    "Override it to compare what-if scenarios on the same date.",
                 )
+                recorded_holiday = day in RECORDED_HOLIDAYS
+                holiday = {
+                    "Use recorded status": recorded_holiday,
+                    "Treat as public holiday": True,
+                    "Treat as non-holiday": False,
+                }[holiday_setting]
                 workingday = day is not None and is_working_day(day, holiday)
                 if day is not None:
                     days = 1
                     season = season_for_date(day)
-                    st.caption(f"🍂 Season: **{SEASONS[season]}** · set from date")
-                    st.caption(
-                        f"💼 Working Day: **{'Yes' if workingday else 'No'}**. "
-                        "Weekdays count as working days unless the holiday box is checked."
-                    )
+                    day_details = [
+                        f"Weekday: **{day:%A}**",
+                        f"Dataset season: **{SEASONS[season]}**",
+                        f"Working day: **{'Yes' if workingday else 'No'}**",
+                        f"Recorded public holiday: **{'Yes' if recorded_holiday else 'No'}**",
+                    ]
+                    if holiday_setting != "Use recorded status":
+                        day_details.append(f"Applied to forecast: **{'Yes' if holiday else 'No'}**")
+                    st.markdown("  \n".join(day_details))
             else:
                 day = hour = None
                 holiday = False
                 workingday = None
-                start_date = st.date_input("📅 Start date", date(2012, 6, 1), MIN_DATE, MAX_DATE)
-                end_date = st.date_input("📅 End date", date(2012, 6, 7), MIN_DATE, MAX_DATE)
+                start_date = calendar_date("Start date", date(2012, 6, 1), key="range_start")
+                end_date = calendar_date("End date", date(2012, 6, 7), key="range_end")
                 if start_date is not None and end_date is not None:
                     if start_date > end_date:
                         st.error("End date must be on or after the start date.")
@@ -1298,13 +1596,15 @@ def render_prototype():
                         st.caption(
                             f"📅 **{days} days** selected · {days * 24:,} hourly predictions"
                         )
-                    st.caption(
-                        "💼 Working Day: set from each date's weekday. "
-                        "Public holidays are not applied in date-range mode."
-                    )
+                        holidays = tuple(day for day in RECORDED_HOLIDAYS if start_date <= day <= end_date)
+                        holiday_dates = ", ".join(day.strftime(DATE_FORMAT) for day in holidays)
+                        st.caption(
+                            f"Recorded public holidays applied: **{holiday_dates}**"
+                            if holidays else "No recorded public holidays in this range."
+                        )
 
         with weather_col:
-            st.subheader("2. Weather Information")
+            section_title("Weather assumptions")
             weather_option = st.selectbox("🌤️ Weather Situation", list(WEATHER_OPTIONS))
             weather, _ = WEATHER_OPTIONS[weather_option]
             st.caption("Weather options are mapped to the four categories in the training data.")
@@ -1320,7 +1620,10 @@ def render_prototype():
                     "Choose a different weather condition or date."
                 )
             elif weather == 4:
-                st.warning("Only 3 training hours were in this weather category. Interpret this estimate with caution.")
+                st.warning(
+                    "The combined Heavy Rain / Snow category appeared in only 3 training hours. "
+                    "That gives the models little evidence for this scenario."
+                )
             temp = st.slider("🌡️ Temperature (°C)", TEMP_MIN_C, TEMP_MAX_C, 25.0, 1.0)
             humidity_col, wind_col = st.columns(2)
             humidity = humidity_col.slider("💧 Humidity (%)", 0, 100, 60)
@@ -1335,11 +1638,12 @@ def render_prototype():
                 ))
 
     apply_weather_palette(weather)
-    st.subheader("3. Prediction Result")
     ready = days > 0 and not snow_blocked
     sensitivity_inputs = (spreads,) if spreads is not None else ()
+    base_weather = f"{weather_option} · {temp:g} °C · {humidity}% humidity · {wind} km/h wind"
 
     if mode == "Single day":
+        section_title("Forecasts and historical analysis")
         if day is None:
             st.info("Select a date to continue.")
         button = "Predict Rental Demand"
@@ -1351,14 +1655,16 @@ def render_prototype():
         )
 
         if forecasts:
-            st.caption("Use these system-wide hourly estimates as a planning reference for bike availability.")
+            st.caption(
+                f"**Base forecast:** {base_weather} · Public holiday applied: {'Yes' if holiday else 'No'}"
+            )
         elif day is not None and "last_prediction" not in st.session_state:
             st.caption("Predicted hourly rentals: -- bikes/hour")
         for model_name, error in errors.items():
             st.error(f"{model_name}: {error}")
 
         overall_panel, dt_panel, knn_panel, kmeans_panel = st.tabs(
-            ["Overall", "Decision Tree", "Improved KNN", "K-Means"]
+            ["Overall", DECISION_TREE, KNN_LABEL, "K-Means"]
         )
         with overall_panel:
             if forecasts:
@@ -1398,46 +1704,63 @@ def render_prototype():
             else:
                 st.html(
                     '<div class="outlook-placeholder">Click Predict Rental Demand to see '
-                    'the Improved KNN 24-hour outlook.</div>'
+                    f'the {KNN_LABEL} 24-hour outlook.</div>'
                 )
         with kmeans_panel:
             kmeans_profiles()
     else:
+        section_title("Forecast results")
         button = "Estimate Period Demand"
         submitted = st.button(button, type="primary", disabled=not ready)
-        inputs = (start_date, end_date, weather, temp, humidity, wind) + sensitivity_inputs
+        inputs = (start_date, end_date, weather, temp, humidity, wind, holidays) + sensitivity_inputs
         period_hourly, errors, scenarios = submitted_forecasts(
             submitted, "last_range_prediction_v2", inputs, ready, button,
-            partial(period_forecasts, start_date, end_date), settings, weather,
+            partial(period_forecasts, start_date, end_date, holidays=holidays), settings, weather,
         )
 
         if period_hourly:
+            st.caption(
+                f"**Base forecast:** {base_weather} · Public holidays applied: {holiday_dates or 'None'}"
+            )
             period_outlook(period_hourly, scenarios=scenarios)
             st.divider()
             fleet_preparation(period_hourly, scenarios=scenarios)
         for model_name, error in errors.items():
             st.error(f"{model_name}: {error}")
         st.divider()
+        section_title("Historical analysis", accent="historical")
         kmeans_profiles()
 
 
 def main():
     st.set_page_config(
-        page_title="Bike Rental Demand Prediction", page_icon="🚲", layout="wide",
+        page_title="Bike Rental Demand Forecast", page_icon="🚲", layout="wide",
     )
-    st.html(f"<style>{WEATHER_COLOR_PROPERTIES}</style>")
+    st.html(
+        f"""
+        <style>
+        {WEATHER_COLOR_PROPERTIES}
+        [data-testid="stAppViewContainer"] {{
+            --overall-color: #91D0FA;
+            --decision-tree-color: {MODEL_COLORS[DECISION_TREE]};
+            --knn-color: {MODEL_COLORS[IMPROVED_KNN]};
+            --kmeans-color: #9BE59B;
+        }}
+        </style>
+        """
+    )
     st.html(PAGE_STYLE)
     render_prototype()
 
     with st.expander("Model Performance"):
         st.caption("Reference scores from Task 4.4 on the same 5,214 historical test hours.")
         st.markdown(
-            """
+            f"""
             | Model | RMSE (bikes/hour) | MAE (bikes/hour) | R² |
             |---|---:|---:|---:|
             | Baseline (hour × working-day status) | 158.91 | 114.97 | 0.480 |
             | Decision Tree | 87.02 | 57.54 | 0.844 |
-            | Improved KNN (exploratory) | 82.91 | 56.32 | 0.8585 |
+            | {KNN_LABEL} (exploratory) | 82.91 | 56.32 | 0.8585 |
             """
         )
         st.caption("Lower RMSE and MAE are better; higher R² is better.")
