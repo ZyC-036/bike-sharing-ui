@@ -136,3 +136,67 @@ def predict_one(artifact, features):
     if not np.isfinite(prediction):
         raise ValueError("Model returned a non-finite prediction.")
     return max(0.0, prediction)
+
+def predict_daily(
+    artifact, day, *, holiday, weathersit,
+    temp_c, humidity_pct, wind_kmh
+):
+    """Predict hourly rental demand for all 24 hours."""
+    results = []
+
+    for hour in range(24):
+        features = to_features(
+            day,
+            hour=hour,
+            season=season_for_date(day),
+            holiday=holiday,
+            workingday=is_working_day(day, holiday),
+            weathersit=weathersit,
+            temp_c=temp_c,
+            humidity_pct=humidity_pct,
+            wind_kmh=wind_kmh
+        )
+
+        results.append({
+            "Date": day,
+            "Hour": hour,
+            "Predicted Demand": predict_one(artifact, features)
+        })
+
+    return pd.DataFrame(results)
+
+
+def predict_period(
+    artifact, start_date, end_date, *,
+    weathersit, temp_c, humidity_pct,
+    wind_kmh, holidays=None
+):
+    """Predict hourly rental demand over a date range."""
+
+    if start_date > end_date:
+        raise ValueError("Invalid date range.")
+
+    if not MIN_DATE <= start_date <= end_date <= MAX_DATE:
+        raise ValueError(
+            f"Dates must be between {MIN_DATE} and {MAX_DATE}."
+        )
+
+    holidays = set(holidays or [])
+    results = []
+
+    for current_date in pd.date_range(start_date, end_date):
+        day = current_date.date()
+
+        daily_results = predict_daily(
+            artifact,
+            day,
+            holiday=day in holidays,
+            weathersit=weathersit,
+            temp_c=temp_c,
+            humidity_pct=humidity_pct,
+            wind_kmh=wind_kmh
+        )
+
+        results.append(daily_results)
+
+    return pd.concat(results, ignore_index=True)
