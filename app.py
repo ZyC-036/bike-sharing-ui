@@ -1184,8 +1184,9 @@ def fleet_preparation(period_hourly, *, scenarios=None):
             metric_col.caption(f"Range on this date: {bounds['Low']:,.0f}–{bounds['High']:,.0f} bikes")
 
     st.caption(
-        "The estimate ignores station-level distribution, maintenance, rebalancing, and "
-        "bike availability. K-Means is historical context only and is not used in this calculation."
+        "The estimate ignores station-level distribution, maintenance and rebalancing. "
+        "Real bike inventory is not in hour.csv; the optional check below compares the estimate "
+        "with a bike count you enter. K-Means is historical context only and is not used in this calculation."
     )
     fleet_availability_check(fleet_series)
 
@@ -1541,6 +1542,40 @@ def rank_historical_groups(features):
     return sorted(enumerate(distances.tolist(), start=1), key=lambda pair: pair[1])
 
 
+def kmeans_hourly_stat(group, hour):
+    """Return the group's historical median and observation count at one hour."""
+    try:
+        reference = pd.read_csv(KMEANS_HOURLY_REFERENCE)
+        row = reference.loc[
+            reference["group"].eq(group) & reference["hr"].eq(hour),
+            ["median_rentals", "observations"],
+        ].iloc[0]
+        return float(row["median_rentals"]), int(row["observations"])
+    except (OSError, ValueError, KeyError, IndexError):
+        return None
+
+
+def kmeans_hour_reference_text(day, hour, *, holiday, weather_option, temp, humidity, wind):
+    """Describe the current match's same-hour history for the Overall tab."""
+    stored = st.session_state.get(KMEANS_MATCH_STATE)
+    if not stored:
+        return None
+    inputs, ranking = stored
+    current = (day, hour, holiday, weather_option, temp, humidity, wind)
+    if not ranking or inputs != current:
+        return None
+    group = ranking[0][0]
+    stat = kmeans_hourly_stat(group, hour)
+    if stat is None:
+        return None
+    median, observations = stat
+    median_text = f"{median:,.1f}".removesuffix(".0")
+    return (
+        f"Group {group} · {hour:02d}:00 median **{median_text} rentals/hour** "
+        f"across {observations:,} historical observations."
+    )
+
+
 def kmeans_scenario_match(day, hour, *, holiday, weather_option, temp, humidity, wind, ready):
     with st.container(border=True):
         section_title("Closest historical cluster", level=4, accent="historical")
@@ -1588,6 +1623,7 @@ def kmeans_scenario_match(day, hour, *, holiday, weather_option, temp, humidity,
                 )
                 ranking = rank_historical_groups(features)
                 st.session_state[KMEANS_MATCH_STATE] = (inputs, ranking)
+                st.rerun()
             except (OSError, ValueError, AttributeError, ImportError, EOFError, UnpicklingError, TypeError) as exc:
                 st.error(f"Cluster matching is unavailable: {exc}")
         if ranking:
@@ -1610,6 +1646,18 @@ def kmeans_scenario_match(day, hour, *, holiday, weather_option, temp, humidity,
             st.markdown(
                 f"Group {winner} historical median: **{KMEANS_MEDIANS[winner]:,} rentals/hour**"
             )
+            hourly_stat = kmeans_hourly_stat(winner, hour)
+            if hourly_stat:
+                median, observations = hourly_stat
+                median_text = f"{median:,.1f}".removesuffix(".0")
+                st.markdown(
+                    f"At {hour:02d}:00: **{median_text} rentals/hour** "
+                    f"across {observations:,} historical observations."
+                )
+                st.caption(
+                    "The same-hour median is a historical summary for this group; "
+                    "it is not a forecast."
+                )
             st.caption(
                 "Relative closeness = nearest distance ÷ group distance × 100%. "
                 "The closest group is the 100% reference. This is not a probability or a confidence score."
@@ -1827,8 +1875,8 @@ def render_prototype():
                 )
             elif weather == 4:
                 st.warning(
-                    "The combined Heavy Rain / Snow category appeared in only 3 training hours. "
-                    "That gives the models little evidence for this scenario."
+                    "The combined Heavy Rain / Snow category appeared in only 3 training hours "
+                    "and no test hours. That gives the models little evidence for this scenario."
                 )
             temp = st.slider("🌡️ Temperature (°C)", TEMP_MIN_C, TEMP_MAX_C, 25.0, 1.0)
             humidity_col, wind_col = st.columns(2)
@@ -1884,6 +1932,10 @@ def render_prototype():
                     humidity=humidity,
                     wind=wind,
                     scenarios=scenarios,
+                    cluster_hour_reference=kmeans_hour_reference_text(
+                        day, hour, holiday=holiday, weather_option=weather_option,
+                        temp=temp, humidity=humidity, wind=wind,
+                    ),
                 )
             else:
                 st.html(
