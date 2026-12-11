@@ -1,0 +1,14 @@
+# data
+data/raw/*.csv
+data/processed/*.csv
+
+# models
+models/*.joblib
+
+# python
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+
+# os
+.DS_Store
