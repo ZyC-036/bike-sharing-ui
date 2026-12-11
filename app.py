@@ -39,6 +39,7 @@ HOURLY_REFERENCE = APP_DIR / "data" / "hourly_demand_reference.csv"
 KMEANS_TITLE = "K-Means · historical demand profiles"
 KMEANS_PREPROCESSOR_FILE = "preprocessor.joblib"
 KMEANS_MODEL_FILE = "kmeans_model.joblib"
+KMEANS_MATCH_STATE = "last_historical_cluster_ranking"
 # Task 4.3 displays sklearn's 0-based labels as Groups 1–3.
 KMEANS_MEDIANS = {1: 62, 2: 118, 3: 206}
 DATE_FORMAT = "%d %b %Y"
@@ -327,6 +328,21 @@ PAGE_STYLE = """
     width: max-content;
     max-width: none;
     margin-inline: auto;
+}
+.cluster-ranking {
+    margin: 0;
+    padding-inline-start: 1.6rem;
+}
+.cluster-ranking li { padding: .3rem .55rem; }
+.cluster-ranking li:first-child {
+    color: var(--kmeans-color);
+    background: color-mix(in srgb, var(--kmeans-color) 10%, transparent);
+    border-radius: 6px;
+    font-weight: 700;
+}
+.cluster-ranking li:first-child span {
+    margin-inline-start: .55rem;
+    font-size: .9em;
 }
 .st-key-kmeans-detail-tables { container-type: inline-size; }
 .st-key-kmeans-detail-tables [data-testid="stHorizontalBlock"] {
@@ -1442,8 +1458,8 @@ def model_summary(model_name, values, day, hour, workingday, *, scenario_series=
         knn_notes()
 
 
-def closest_historical_group(features):
-    """Apply the saved Task 2 preprocessor and Task 4.3 cluster centres."""
+def rank_historical_groups(features):
+    """Rank the saved Task 4.3 group centres by distance after Task 2 preprocessing."""
     preprocessor = joblib.load(MODEL_DIR / KMEANS_PREPROCESSOR_FILE)
     model = joblib.load(MODEL_DIR / KMEANS_MODEL_FILE)
 
@@ -1462,7 +1478,9 @@ def closest_historical_group(features):
 
     raw = pd.DataFrame([features], columns=raw_names)
     prepared = pd.DataFrame(preprocessor.transform(raw), columns=transformed_names)
-    return int(model.predict(prepared)[0]) + 1
+    distances = model.transform(prepared)[0]
+    # In a tie, keep the lower group number first, as in KMeans.predict().
+    return [group for group, _ in sorted(enumerate(distances, start=1), key=lambda pair: pair[1])]
 
 
 def kmeans_scenario_match(day, hour, *, holiday, weather_option, temp, humidity, wind, ready):
@@ -1479,16 +1497,15 @@ def kmeans_scenario_match(day, hour, *, holiday, weather_option, temp, humidity,
             "in the matched group; it is not a rental forecast."
         )
 
-        state_key = "last_historical_cluster"
         missing = [
             filename for filename in (KMEANS_PREPROCESSOR_FILE, KMEANS_MODEL_FILE)
             if not (MODEL_DIR / filename).is_file()
         ]
         inputs = (day, hour, holiday, weather_option, temp, humidity, wind)
-        last_inputs, group = st.session_state.get(state_key, (None, None))
+        last_inputs, ranking = st.session_state.get(KMEANS_MATCH_STATE, (None, None))
         if not ready or missing or inputs != last_inputs:
-            st.session_state.pop(state_key, None)
-            group = None
+            st.session_state.pop(KMEANS_MATCH_STATE, None)
+            ranking = None
 
         submitted = st.button("Find closest cluster", disabled=not ready or bool(missing))
         if missing:
@@ -1497,8 +1514,8 @@ def kmeans_scenario_match(day, hour, *, holiday, weather_option, temp, humidity,
         elif not ready:
             st.info("Select a valid date and weather scenario to find a match.")
         elif submitted:
-            st.session_state.pop(state_key, None)
-            group = None
+            st.session_state.pop(KMEANS_MATCH_STATE, None)
+            ranking = None
             try:
                 features = to_features(
                     day,
@@ -1511,15 +1528,22 @@ def kmeans_scenario_match(day, hour, *, holiday, weather_option, temp, humidity,
                     humidity_pct=humidity,
                     wind_kmh=wind,
                 )
-                group = closest_historical_group(features)
-                st.session_state[state_key] = (inputs, group)
+                ranking = rank_historical_groups(features)
+                st.session_state[KMEANS_MATCH_STATE] = (inputs, ranking)
             except (OSError, ValueError, AttributeError, ImportError, EOFError, UnpicklingError, TypeError) as exc:
                 st.error(f"Cluster matching is unavailable: {exc}")
-        if group is not None:
-            st.markdown(
-                f"**Closest match: Group {group}**  \n"
-                f"Historical median: **{KMEANS_MEDIANS[group]:,} rentals/hour**"
+        if ranking:
+            winner, *other_groups = ranking
+            st.markdown("**Historical group ranking**")
+            other_rows = "".join(f"<li>Group {group}</li>" for group in other_groups)
+            st.html(
+                f'<ol class="cluster-ranking"><li>Group {winner} <span>Closest</span></li>'
+                f"{other_rows}</ol>"
             )
+            st.markdown(
+                f"Group {winner} historical median: **{KMEANS_MEDIANS[winner]:,} rentals/hour**"
+            )
+            st.caption("Ranked from nearest to farthest using the saved K-Means cluster centres.")
 
 
 def kmeans_profiles():
@@ -1826,7 +1850,7 @@ def render_prototype():
             )
             kmeans_profiles()
     else:
-        st.session_state.pop("last_historical_cluster", None)
+        st.session_state.pop(KMEANS_MATCH_STATE, None)
         section_title("Forecast results")
         button = "Estimate Period Demand"
         submitted = st.button(button, type="primary", disabled=not ready)
