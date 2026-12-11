@@ -328,6 +328,29 @@ PAGE_STYLE = """
     max-width: none;
     margin-inline: auto;
 }
+.st-key-kmeans-detail-tables { container-type: inline-size; }
+.st-key-kmeans-detail-tables [data-testid="stHorizontalBlock"] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.st-key-kmeans-detail-tables [data-testid="stColumn"] {
+    width: 100%;
+    min-width: 0;
+}
+.st-key-kmeans-detail-tables [data-testid="stMarkdownContainer"] { overflow-x: auto; }
+.st-key-kmeans-detail-tables table {
+    width: 100%;
+    min-width: 29rem;
+}
+.st-key-kmeans-detail-tables td { white-space: nowrap; }
+@container (944px <= width < 1265px) {
+    .st-key-kmeans-detail-tables th { height: 5.25rem; }
+}
+@container (width < 944px) {
+    .st-key-kmeans-detail-tables [data-testid="stHorizontalBlock"] {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
 .outlook-placeholder {
     background: var(--sky-bottom);
     border: 1px dashed #698397;
@@ -1566,29 +1589,30 @@ def kmeans_profiles():
         "Rental counts were not used to form the groups."
     )
 
-    silhouette_col, weather_col = st.columns(2)
-    with silhouette_col:
-        section_title("Silhouette by group", level=4, accent="historical")
-        st.markdown(
-            """
-            | Group | Mean silhouette | Median silhouette | Negative hours |
-            |---|---:|---:|---:|
-            | 1 | 0.1110 | 0.1069 | 93 (1.97%) |
-            | 2 | 0.1312 | 0.1306 | 13 (0.34%) |
-            | 3 | 0.1260 | 0.1233 | 4 (0.11%) |
-            """
-        )
-    with weather_col:
-        section_title("Weather composition (% of hours)", level=4, accent="historical")
-        st.markdown(
-            """
-            | Group | Clear / few clouds | Mist / cloudy | Light rain / snow | Heavy rain / snow |
-            |---|---:|---:|---:|---:|
-            | 1 | 46.11% | 36.69% | 17.14% | 0.06% |
-            | 2 | 78.76% | 17.94% | 3.30% | 0.00% |
-            | 3 | 75.83% | 20.14% | 4.03% | 0.00% |
-            """
-        )
+    with st.container(key="kmeans-detail-tables"):
+        silhouette_col, weather_col = st.columns(2)
+        with silhouette_col:
+            section_title("Silhouette by group", level=4, accent="historical")
+            st.markdown(
+                """
+                | Group | Mean silhouette | Median silhouette | Negative hours |
+                |---|---:|---:|---:|
+                | 1 | 0.1110 | 0.1069 | 93 (1.97%) |
+                | 2 | 0.1312 | 0.1306 | 13 (0.34%) |
+                | 3 | 0.1260 | 0.1233 | 4 (0.11%) |
+                """
+            )
+        with weather_col:
+            section_title("Weather composition (% of hours)", level=4, accent="historical")
+            st.markdown(
+                """
+                | Group | Clear / few clouds | Mist / cloudy | Light rain / snow | Heavy rain / snow |
+                |---|---:|---:|---:|---:|
+                | 1 | 46.11% | 36.69% | 17.14% | 0.06% |
+                | 2 | 78.76% | 17.94% | 3.30% | 0.00% |
+                | 3 | 75.83% | 20.14% | 4.03% | 0.00% |
+                """
+            )
     st.caption(
         "Average silhouette score: **0.1219** (weak separation). The groups overlap, "
         "so treat them as broad exploratory profiles rather than sharply distinct categories. "
