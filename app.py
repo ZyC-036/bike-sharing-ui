@@ -1,9 +1,9 @@
 """Streamlit prototype for comparing hourly bike rental demand forecasts."""
 
-from contextlib import nullcontext
-from datetime import date
+from datetime import date, timedelta
 from functools import partial
 from html import escape
+import json
 from math import ceil
 from pathlib import Path
 from pickle import UnpicklingError
@@ -24,17 +24,28 @@ from src.prediction import (
     SEASONS,
     TEMP_MAX_C,
     TEMP_MIN_C,
+    WEATHER,
     WIND_MAX_KMH,
     is_working_day,
     load_model,
     predict_daily,
+    predict_one,
     predict_period,
     season_for_date,
     to_features,
 )
+from src.future_prediction import (
+    load_future_dt,
+    load_future_knn,
+    predict_future_dt_daily,
+    predict_future_dt_period,
+    predict_future_knn_daily,
+    predict_future_knn_period,
+)
 
 APP_DIR = Path(__file__).resolve().parent
 MODEL_DIR = APP_DIR / "models"
+FUTURE_METRICS_FILE = APP_DIR / "reports" / "future_models_metrics.json"
 HOURLY_REFERENCE = APP_DIR / "data" / "hourly_demand_reference.csv"
 KMEANS_HOURLY_REFERENCE = APP_DIR / "data" / "kmeans_hourly_reference.csv"
 KMEANS_TITLE = "K-Means · historical demand profiles"
@@ -44,6 +55,10 @@ KMEANS_MATCH_STATE = "last_historical_cluster_distances"
 # Task 4.3 displays sklearn's 0-based labels as Groups 1–3.
 KMEANS_MEDIANS = {1: 62, 2: 118, 3: 206}
 DATE_FORMAT = "%d %b %Y"
+# Historical dates are legacy-model scenarios; later dates use Future models.
+ALLOWED_MIN_DATE = MIN_DATE
+ALLOWED_MAX_DATE = date(2027, 12, 31)
+DEFAULT_RANGE_DAYS = 7
 MONTH_NUMBERS = {
     name: number
     for number, month in enumerate(
@@ -79,6 +94,19 @@ HISTORICAL_AVERAGE = "Historical average"
 HISTORICAL_COLOR = "#B9C4D2"
 SERIES_DASHES = {DECISION_TREE: [1, 0], IMPROVED_KNN: [8, 4], HISTORICAL_AVERAGE: [2, 4]}
 SCENARIO_COLORS = {"Warm & dry": "#E0A458", "Cool & wet": "#6FA8DC"}
+
+
+def future_holdout_metrics(model_name, experiment="experiment_b"):
+    """Read Future-model holdout metrics from the shared report JSON."""
+    if not FUTURE_METRICS_FILE.is_file():
+        raise FileNotFoundError(f"Missing {FUTURE_METRICS_FILE.name}.")
+    report = json.loads(FUTURE_METRICS_FILE.read_text(encoding="utf-8"))
+    section = "future_dt" if model_name == DECISION_TREE else "future_knn"
+    model_report = report.get(section)
+    if model_report is None:
+        raise KeyError(f"Future metrics for {model_name} are not available.")
+    experiment_report = model_report[experiment]
+    return experiment_report["holdout_metrics"]
 # Rounded 75th percentiles of (max − min) / 2 of daily weather means,
 # using consecutive 7-day windows entirely within each season in hour.csv.
 SENSITIVITY_SEASON_DEFAULTS = {
@@ -524,6 +552,12 @@ def parse_calendar_date(text):
         return None
 
 
+def default_forecast_date():
+    """Return tomorrow, clamped to the allowed forecast range."""
+    tomorrow = date.today() + timedelta(days=1)
+    return min(max(tomorrow, ALLOWED_MIN_DATE), ALLOWED_MAX_DATE)
+
+
 def calendar_date(label, default, *, key):
     """Let users submit a full date by keyboard or select it from the calendar."""
     text_key = f"{key}_text"
@@ -531,7 +565,7 @@ def calendar_date(label, default, *, key):
 
     def sync_typed_date():
         selected = parse_calendar_date(st.session_state[text_key])
-        valid = selected is not None and MIN_DATE <= selected <= MAX_DATE
+        valid = selected is not None and ALLOWED_MIN_DATE <= selected <= ALLOWED_MAX_DATE
         st.session_state[calendar_key] = selected if valid else None
         if valid:
             st.session_state[text_key] = selected.strftime(DATE_FORMAT)
@@ -545,17 +579,18 @@ def calendar_date(label, default, *, key):
         label,
         value=None if text_key in st.session_state else default.strftime(DATE_FORMAT),
         key=text_key,
-        placeholder="04 Jul 2012",
-        help="Enter any date in 2011–2012. Examples: 05 Jul 2012, 05/07/2012, "
-        "05 07 2012, or 2012-07-05. Press Enter to apply it, or use the calendar icon.",
+        placeholder=default.strftime(DATE_FORMAT),
+        help="Enter any date from 2011 to 2027. Dates through 2012 use the legacy model "
+        "as a historical scenario; later dates use Future models. Examples: 12 Dec 2026, "
+        "12/12/2026, 12 12 2026, or 2026-12-12. Press Enter to apply it, or use the calendar icon.",
         on_change=sync_typed_date,
     )
     # With an existing key, "today" tells Streamlit to use the stored date as its default.
     calendar_col.date_input(
         f"Calendar for {label.lower()}",
         "today" if calendar_key in st.session_state else default,
-        MIN_DATE,
-        MAX_DATE,
+        ALLOWED_MIN_DATE,
+        ALLOWED_MAX_DATE,
         key=calendar_key,
         format="DD/MM/YYYY",
         label_visibility="collapsed",
@@ -564,8 +599,11 @@ def calendar_date(label, default, *, key):
     selected = parse_calendar_date(text)
     if text and selected is None:
         st.error(f"{label}: enter a valid date using day–month–year or YYYY-MM-DD.")
-    elif selected is not None and not MIN_DATE <= selected <= MAX_DATE:
-        st.error(f"{label}: date must be between {MIN_DATE:{DATE_FORMAT}} and {MAX_DATE:{DATE_FORMAT}}.")
+    elif selected is not None and not ALLOWED_MIN_DATE <= selected <= ALLOWED_MAX_DATE:
+        st.error(
+            f"{label}: date must be between {ALLOWED_MIN_DATE:{DATE_FORMAT}} "
+            f"and {ALLOWED_MAX_DATE:{DATE_FORMAT}}."
+        )
         return None
     return selected
 
@@ -647,13 +685,24 @@ def pretty_feature_name(name):
     return name
 
 
-def decision_tree_notes():
-    """Show the top encoded predictors from the frozen Decision Tree bundle."""
-    section_title("What drives the Decision Tree", level=3, accent="decision-tree")
+def decision_tree_notes(*, future_model=False):
+    """Show top encoded predictors for the active Decision Tree artifact."""
+    section_title(
+        "What drives the Future Decision Tree" if future_model
+        else "What drives the Decision Tree",
+        level=3,
+        accent="decision-tree",
+    )
     try:
-        artifact = load_model(DECISION_TREE, MODEL_DIR)
-        names = list(artifact["pipeline"].get_feature_names_out())
-        importances = list(artifact["model"].feature_importances_)
+        if future_model:
+            artifact = load_future_dt(MODEL_DIR)
+            pipeline = artifact["pipeline"]
+            names = list(pipeline[:-1].get_feature_names_out())
+            importances = list(pipeline.named_steps["model"].feature_importances_)
+        else:
+            artifact = load_model(DECISION_TREE, MODEL_DIR)
+            names = list(artifact["pipeline"].get_feature_names_out())
+            importances = list(artifact["model"].feature_importances_)
     except (OSError, ValueError, AttributeError, ModuleNotFoundError) as exc:
         st.caption(f"Feature importance is unavailable: {exc}")
         return
@@ -683,15 +732,49 @@ def decision_tree_notes():
         chart.properties(height=300, background="transparent").configure_view(stroke=None),
         width="stretch",
     )
+    model_description = (
+        "Future DT feature pipeline" if future_model
+        else "frozen Decision Tree bundle"
+    )
     st.caption(
         "Tree split importance: how much each encoded feature is used when the tree splits. "
         "It is not a causal effect, and one-hot categories are shown separately. "
-        "Top 8 of 20 encoded features from the frozen Decision Tree bundle."
+        f"Top 8 of {len(names)} encoded features from the {model_description}."
     )
 
 
-def knn_notes():
+def knn_notes(*, future_model=False):
     """Describe the fitted nearest neighbour pipeline."""
+    if future_model:
+        section_title("Future KNN configuration", level=3, accent="knn")
+        try:
+            metadata = load_future_knn(MODEL_DIR)["metadata"]["deployment"]
+        except (OSError, ValueError, KeyError, AttributeError) as exc:
+            st.caption(f"Future KNN configuration is unavailable: {exc}")
+            return
+        params = metadata["hyperparameters"]
+        settings = {
+            "Feature set": metadata["feature_set"],
+            "Features": ", ".join(metadata["features"]),
+            "Week encoding": metadata["week_encoding"],
+            "Neighbours": params["n_neighbors"],
+            "Weighting": params["weights"],
+            "Distance metric": params["metric"],
+            "Training rows": metadata["training_rows"],
+        }
+        st.dataframe(
+            pd.DataFrame(
+                [{"Setting": key, "Value": value} for key, value in settings.items()]
+            ),
+            hide_index=True,
+            width="stretch",
+        )
+        st.caption(
+            "KNN has no native feature importance. The year-holdout metrics are historical "
+            "evaluation results, not a measured accuracy for this future scenario."
+        )
+        return
+
     section_title(f"{KNN_LABEL} configuration", level=3, accent="knn")
     st.markdown(
         """
@@ -807,8 +890,11 @@ def submitted_forecasts(submitted, key, inputs, ready, button, predict, settings
     if not ready:
         return {}, {}, {}
     if submitted:
-        progress = st.spinner("Estimating demand for three weather scenarios…") if len(settings) > 1 else nullcontext()
-        with progress:
+        with st.spinner(
+            "Estimating demand across weather scenarios…"
+            if len(settings) > 1
+            else "Estimating demand for the selected date range…"
+        ):
             forecasts, errors, scenarios = score_weather_scenarios(predict, settings, weather)
         st.session_state[key] = (inputs, forecasts, errors, scenarios)
         if forecasts:
@@ -834,21 +920,142 @@ def submitted_forecasts(submitted, key, inputs, ready, button, predict, settings
     return {}, {}, {}
 
 
-def hourly_forecasts(day, *, holiday, weathersit, temp_c, humidity_pct, wind_kmh):
-    """Score all 24 hours with the shared predict_daily() backend."""
-    forecasts, errors = {}, {}
-    for model_name in MODEL_FILES:
-        try:
-            artifact = load_model(model_name, MODEL_DIR)
-            daily = predict_daily(
+def scenario_features(day, *, hour, season, holiday, workingday, weathersit,
+                      temp_c, humidity_pct, wind_kmh):
+    """Convert a future scenario date into the legacy model's predictors.
+
+    Future dates reuse the last training year so the models apply the learned
+    seasonal and hourly patterns instead of treating 2026+ as an unseen year.
+    """
+    if not ALLOWED_MIN_DATE <= day <= ALLOWED_MAX_DATE:
+        raise ValueError(
+            f"Date must be between {ALLOWED_MIN_DATE} and {ALLOWED_MAX_DATE}."
+        )
+    if hour not in range(24) or weathersit not in WEATHER:
+        raise ValueError("Select a valid hour and weather situation.")
+    if season != season_for_date(day):
+        raise ValueError("Season does not match the selected date.")
+    if holiday not in (0, 1) or workingday != is_working_day(day, holiday):
+        raise ValueError("Working day must match the selected date and holiday flag.")
+    if not TEMP_MIN_C <= temp_c <= TEMP_MAX_C:
+        raise ValueError(f"Temperature must be between {TEMP_MIN_C:g} and {TEMP_MAX_C:g} °C.")
+    if not 0 <= humidity_pct <= 100:
+        raise ValueError("Humidity must be between 0 and 100%.")
+    if not 0 <= wind_kmh <= WIND_MAX_KMH:
+        raise ValueError(f"Wind speed must be between 0 and {WIND_MAX_KMH:g} km/h.")
+
+    return {
+        "season": int(season),
+        "mnth": day.month,
+        "hr": int(hour),
+        "weekday": (day.weekday() + 1) % 7,
+        "weathersit": int(weathersit),
+        # 2011 is 0, 2012 is 1; future dates reuse 2012 (the last training year).
+        "yr": min(day.year - MIN_DATE.year, 1),
+        "holiday": int(holiday),
+        "workingday": int(workingday),
+        "temp": (temp_c - TEMP_MIN_C) / (TEMP_MAX_C - TEMP_MIN_C),
+        "hum": humidity_pct / 100.0,
+        "windspeed": wind_kmh / WIND_MAX_KMH,
+    }
+
+
+def scenario_daily(artifact, day, *, holiday, weathersit, temp_c, humidity_pct, wind_kmh):
+    """Predict all 24 hours for a historical or future scenario date."""
+    season = season_for_date(day)
+    workingday = is_working_day(day, holiday)
+    results = []
+    for hour in range(24):
+        features = scenario_features(
+            day,
+            hour=hour,
+            season=season,
+            holiday=holiday,
+            workingday=workingday,
+            weathersit=weathersit,
+            temp_c=temp_c,
+            humidity_pct=humidity_pct,
+            wind_kmh=wind_kmh,
+        )
+        results.append({
+            "Date": day,
+            "Hour": hour,
+            "Predicted Demand": predict_one(artifact, features),
+        })
+    return pd.DataFrame(results)
+
+
+def scenario_period(artifact, start_date, end_date, *, weathersit, temp_c,
+                    humidity_pct, wind_kmh, holidays=None):
+    """Predict every hour in a range that may include future dates."""
+    if start_date > end_date:
+        raise ValueError("Invalid date range.")
+    if not ALLOWED_MIN_DATE <= start_date <= end_date <= ALLOWED_MAX_DATE:
+        raise ValueError(
+            f"Dates must be between {ALLOWED_MIN_DATE} and {ALLOWED_MAX_DATE}."
+        )
+
+    holidays = set(holidays or [])
+    results = []
+    for current_date in pd.date_range(start_date, end_date):
+        day = current_date.date()
+        results.append(
+            scenario_daily(
                 artifact,
                 day,
-                holiday=holiday,
+                holiday=day in holidays,
                 weathersit=weathersit,
                 temp_c=temp_c,
                 humidity_pct=humidity_pct,
                 wind_kmh=wind_kmh,
             )
+        )
+    return pd.concat(results, ignore_index=True)
+
+
+def hourly_forecasts(day, *, holiday, weathersit, temp_c, humidity_pct, wind_kmh):
+    """Use legacy models through 2012 and Future models for later dates."""
+    forecasts, errors = {}, {}
+    for model_name in MODEL_FILES:
+        try:
+            if day > MAX_DATE:
+                if model_name == DECISION_TREE:
+                    artifact = load_future_dt(MODEL_DIR)
+                    predict_future_daily = predict_future_dt_daily
+                else:
+                    artifact = load_future_knn(MODEL_DIR)
+                    predict_future_daily = predict_future_knn_daily
+                daily = predict_future_daily(
+                    artifact,
+                    day,
+                    holiday=holiday,
+                    weathersit=weathersit,
+                    temp_c=temp_c,
+                    humidity_pct=humidity_pct,
+                    wind_kmh=wind_kmh,
+                )
+            else:
+                artifact = load_model(model_name, MODEL_DIR)
+                if day <= MAX_DATE:
+                    daily = predict_daily(
+                        artifact,
+                        day,
+                        holiday=holiday,
+                        weathersit=weathersit,
+                        temp_c=temp_c,
+                        humidity_pct=humidity_pct,
+                        wind_kmh=wind_kmh,
+                    )
+                else:
+                    daily = scenario_daily(
+                        artifact,
+                        day,
+                        holiday=holiday,
+                        weathersit=weathersit,
+                        temp_c=temp_c,
+                        humidity_pct=humidity_pct,
+                        wind_kmh=wind_kmh,
+                    )
             forecasts[model_name] = daily.sort_values("Hour")["Predicted Demand"].tolist()
         except ModuleNotFoundError as exc:
             errors[model_name] = (
@@ -862,21 +1069,86 @@ def hourly_forecasts(day, *, holiday, weathersit, temp_c, humidity_pct, wind_kmh
 
 
 def period_forecasts(start_date, end_date, *, holidays, weathersit, temp_c, humidity_pct, wind_kmh):
-    """Score every hour in the range with the shared predict_period() backend."""
+    """Route historical, future, and mixed ranges to the matching model versions."""
     period_hourly, errors = {}, {}
     for model_name in MODEL_FILES:
         try:
-            artifact = load_model(model_name, MODEL_DIR)
-            period_hourly[model_name] = predict_period(
-                artifact,
-                start_date,
-                end_date,
-                weathersit=weathersit,
-                temp_c=temp_c,
-                humidity_pct=humidity_pct,
-                wind_kmh=wind_kmh,
-                holidays=holidays,
-            )
+            if end_date > MAX_DATE:
+                if model_name == DECISION_TREE:
+                    artifact = load_future_dt(MODEL_DIR)
+                    predict_future_period = predict_future_dt_period
+                else:
+                    artifact = load_future_knn(MODEL_DIR)
+                    predict_future_period = predict_future_knn_period
+                if start_date > MAX_DATE:
+                    period_hourly[model_name] = predict_future_period(
+                        artifact,
+                        start_date,
+                        end_date,
+                        weathersit=weathersit,
+                        temp_c=temp_c,
+                        humidity_pct=humidity_pct,
+                        wind_kmh=wind_kmh,
+                        holidays=holidays,
+                    )
+                else:
+                    historical_days = pd.date_range(
+                        start_date, min(end_date, MAX_DATE)
+                    )
+                    future_start = MAX_DATE + timedelta(days=1)
+                    frames = []
+                    legacy_artifact = load_model(model_name, MODEL_DIR)
+                    for current in historical_days:
+                        historical_day = current.date()
+                        frames.append(
+                            predict_daily(
+                                legacy_artifact,
+                                historical_day,
+                                holiday=historical_day in set(holidays or ()),
+                                weathersit=weathersit,
+                                temp_c=temp_c,
+                                humidity_pct=humidity_pct,
+                                wind_kmh=wind_kmh,
+                            )
+                        )
+                    if future_start <= end_date:
+                        frames.append(
+                            predict_future_period(
+                                artifact,
+                                future_start,
+                                end_date,
+                                weathersit=weathersit,
+                                temp_c=temp_c,
+                                humidity_pct=humidity_pct,
+                                wind_kmh=wind_kmh,
+                                holidays=holidays,
+                            )
+                        )
+                    period_hourly[model_name] = pd.concat(frames, ignore_index=True)
+            else:
+                artifact = load_model(model_name, MODEL_DIR)
+                if end_date <= MAX_DATE:
+                    period_hourly[model_name] = predict_period(
+                        artifact,
+                        start_date,
+                        end_date,
+                        weathersit=weathersit,
+                        temp_c=temp_c,
+                        humidity_pct=humidity_pct,
+                        wind_kmh=wind_kmh,
+                        holidays=holidays,
+                    )
+                else:
+                    period_hourly[model_name] = scenario_period(
+                        artifact,
+                        start_date,
+                        end_date,
+                        weathersit=weathersit,
+                        temp_c=temp_c,
+                        humidity_pct=humidity_pct,
+                        wind_kmh=wind_kmh,
+                        holidays=holidays,
+                    )
         except ModuleNotFoundError as exc:
             errors[model_name] = (
                 f"{KNN_LABEL} requires src/knn_features.py from Task 4.2 Part B."
@@ -942,7 +1214,8 @@ def period_outlook(period_hourly, *, scenarios=None):
         )
     st.caption(
         "Period totals are the sum of every hourly prediction in the selected range. "
-        "Working-day status uses each date's weekday and recorded public-holiday flag."
+        "Working-day status uses each date's weekday; recorded public holidays are applied "
+        "for 2011–2012 dates, while future public holidays are unknown."
     )
 
 
@@ -967,7 +1240,7 @@ def fleet_daily_summary(hourly, *, method, rides_per_bike, ride_minutes, utiliza
     return daily.sort_values("Date").reset_index(drop=True)
 
 
-def fleet_availability_check(fleet_series):
+def fleet_availability_check(fleet_series, *, needed_label="Bikes needed"):
     with st.container(border=True):
         section_title("Fleet availability check (optional)", level=4)
         if not st.toggle("Compare with available bikes", key="compare_fleet_availability"):
@@ -982,15 +1255,18 @@ def fleet_availability_check(fleet_series):
         )
         st.caption(
             "This is a user-entered availability assumption, not recorded inventory. The same number "
-            "is used for every selected date. It is compared with the base-weather estimate for the current fleet method."
+            "is used for every selected date. The comparison follows the selected estimation method: "
+            "whole-day fleet for Daily turnover, peak-hour fleet for Peak-hour."
         )
         if available is None:
             return
 
-        comparison = fleet_series.sort_values("Date", kind="stable").assign(
-            **{"Available bikes": available}
+        comparison = (
+            fleet_series.rename(columns={"Bikes needed": needed_label})
+            .sort_values("Date", kind="stable")
+            .assign(**{"Available bikes": available})
         )
-        gap = comparison["Bikes needed"] - available
+        gap = comparison[needed_label] - available
         comparison["Estimated shortfall"] = gap.clip(lower=0)
         comparison["Estimated surplus"] = (-gap).clip(lower=0)
         st.dataframe(
@@ -999,7 +1275,7 @@ def fleet_availability_check(fleet_series):
                 "Date": st.column_config.DateColumn(format="DD MMM YYYY"),
                 **{
                     name: st.column_config.NumberColumn(format="localized")
-                    for name in ("Bikes needed", "Available bikes", "Estimated shortfall", "Estimated surplus")
+                    for name in (needed_label, "Available bikes", "Estimated shortfall", "Estimated surplus")
                 },
             },
             hide_index=True,
@@ -1011,9 +1287,10 @@ def fleet_preparation(period_hourly, *, scenarios=None):
     """Turn the period demand forecasts into a rough daily bicycle estimate."""
     section_title("Fleet preparation (illustrative estimate)", level=3)
     st.caption(
-        "Translate the demand forecasts into a rough number of bicycles "
-        "to prepare for each day. This is a planning illustration, not a model output. "
-        "Each weather scenario is fixed across the selected dates."
+        "Translate the demand forecasts into a rough number of bicycles to prepare for each day. "
+        "This is a planning illustration, not a model output. **Daily turnover** estimates the fleet "
+        "needed across the whole day (bikes are reused); **Peak-hour** estimates the fleet needed at "
+        "the busiest hour. Each weather scenario is fixed across the selected dates."
     )
     if not period_hourly:
         st.info("Run the period estimate first to see a fleet estimate.")
@@ -1043,7 +1320,8 @@ def fleet_preparation(period_hourly, *, scenarios=None):
         buffer_pct = control_cols[1].slider("Safety buffer (%)", 0, 50, 15, 5)
         st.caption(
             f"Uses the entire day's forecast. Each bike is assumed to handle {rides_per_bike:g} rentals "
-            f"that day: daily rentals ÷ {rides_per_bike:g} × (1 + {buffer_pct}% buffer), rounded up."
+            f"that day: daily rentals ÷ {rides_per_bike:g} × (1 + {buffer_pct}% buffer), rounded up. "
+            "This is a whole-day fleet estimate, not the number of bikes needed at the same moment."
         )
         st.markdown(
             "**Example with default settings:** 7,000 rentals ÷ 5 rentals per bike "
@@ -1061,7 +1339,8 @@ def fleet_preparation(period_hourly, *, scenarios=None):
         st.caption(
             f"Uses each day's highest hourly forecast. With {ride_minutes}-minute rides and "
             f"{utilization}% of bikes in use at once: peak rentals/hour × {ride_minutes} ÷ 60 ÷ "
-            f"{utilization}% × (1 + {buffer_pct}% buffer), rounded up."
+            f"{utilization}% × (1 + {buffer_pct}% buffer), rounded up. "
+            "This is the fleet needed at the busiest hour, not the whole-day fleet."
         )
         st.markdown(
             "**Example with default settings:** 700 rentals/hour × 30/60 hours ≈ 350 bikes in use. "
@@ -1188,7 +1467,11 @@ def fleet_preparation(period_hourly, *, scenarios=None):
         "Real bike inventory is not in hour.csv; the optional check below compares the estimate "
         "with a bike count you enter. K-Means is historical context only and is not used in this calculation."
     )
-    fleet_availability_check(fleet_series)
+    needed_label = (
+        "Bikes needed (whole day)" if method == "Daily turnover"
+        else "Bikes needed (peak hour)"
+    )
+    fleet_availability_check(fleet_series, needed_label=needed_label)
 
 
 def historical_day_profile(workingday):
@@ -1324,7 +1607,7 @@ def hourly_outlook(
 
 
 def historical_comparison(estimates, hour, workingday, history):
-    st.subheader("Forecasts vs. historical rentals")
+    st.subheader("Forecast vs. 2011–2012 observed average")
     if history is None:
         st.warning("Historical comparison is unavailable. Check data/hourly_demand_reference.csv.")
         return
@@ -1341,7 +1624,7 @@ def historical_comparison(estimates, hour, workingday, history):
     day_type = "working day" if workingday else "non-working day"
     st.metric(f"Historical average · {hour:02d}:00 on {day_type}s", f"{mean_rentals:,.0f} rentals/hour")
     st.caption(
-        f"Average of {observations:,} matching hours in the training period. Each individual hour is "
+        f"Average of {observations:,} matching hours in the 2011–2012 training period. Each individual hour is "
         f"a whole number of rentals; the average is {mean_rentals:,.1f} rentals/hour before rounding. "
         "Percentages below use the unrounded average. Matches the hour and day type across all "
         "recorded weather conditions."
@@ -1356,6 +1639,10 @@ def historical_comparison(estimates, hour, workingday, history):
         f"| **{HISTORICAL_AVERAGE} (observed)** | **{mean_rentals:,.0f}** | Reference |",
         *comparison,
     ]))
+    st.caption(
+        "Vs. historical average = (model estimate ÷ historical average − 1) × 100%. "
+        "Positive means the model is above the observed average; it is not an accuracy score."
+    )
 
 
 def selected_weather(day, hour, *, weather_option, temp, humidity, wind):
@@ -1407,11 +1694,7 @@ def demand_insights(
 ):
     estimates = {model_name: values[hour] for model_name, values in forecasts.items()}
     history = historical_day_profile(workingday) if forecasts else None
-    weather_col, outlook_col = st.columns([1.05, 3.65])
-    with weather_col:
-        selected_weather(
-            day, hour, weather_option=weather_option, temp=temp, humidity=humidity, wind=wind,
-        )
+    outlook_col, weather_col = st.columns([3.65, 1.05])
     with outlook_col, st.container(border=True, key="outlook-panel"):
         if forecasts:
             hourly_outlook(forecasts, hour, history, height=chart_height)
@@ -1421,6 +1704,10 @@ def demand_insights(
                 '<div class="outlook-placeholder">Click Predict Rental Demand to compare '
                 'the two models across the selected day.</div>'
             )
+    with weather_col:
+        selected_weather(
+            day, hour, weather_option=weather_option, temp=temp, humidity=humidity, wind=wind,
+        )
     if forecasts:
         with st.container(border=True, key="history-panel"):
             historical_comparison(estimates, hour, workingday, history)
@@ -1428,17 +1715,29 @@ def demand_insights(
 
 def overall_summary(
     forecasts, day, hour, workingday, *, weather_option, temp, humidity, wind,
-    scenarios=None, cluster_hour_reference=None,
+    scenarios=None, cluster_hour_reference=None, future_dt=False,
 ):
     """Overall tab: both models, combined chart, model gap, history and sensitivity."""
     prediction_overview(forecasts, day, hour)
     forecast_gap({name: values[hour] for name, values in forecasts.items()}, hour)
-    st.caption(
-        f"**Test-set MAE (same {TEST_HOURS:,} historical hours):** "
-        f"Decision Tree {TEST_MAE[DECISION_TREE]:.2f} · "
-        f"{KNN_LABEL} {TEST_MAE[IMPROVED_KNN]:.2f} (exploratory), in rentals/hour. "
-        "This summarizes average error on the test set, not expected error for this scenario."
-    )
+    if future_dt:
+        dt_metrics = future_holdout_metrics(DECISION_TREE)
+        knn_metrics = future_holdout_metrics(IMPROVED_KNN)
+        st.caption(
+            "**2011→2012 year holdout (historical evaluation):** "
+            f"Future DT RMSE {dt_metrics['RMSE']:.2f} · MAE {dt_metrics['MAE']:.2f} "
+            f"· R² {dt_metrics['R2']:.4f}; Future KNN RMSE {knn_metrics['RMSE']:.2f} "
+            f"· MAE {knn_metrics['MAE']:.2f} · R² {knn_metrics['R2']:.4f}. "
+            "These results do not measure accuracy on future dates."
+        )
+    else:
+        st.caption(
+            f"**Test-set MAE (same {TEST_HOURS:,} historical hours):** "
+            f"Decision Tree {TEST_MAE[DECISION_TREE]:.2f} · "
+            f"{KNN_LABEL} {TEST_MAE[IMPROVED_KNN]:.2f} (exploratory), in rentals/hour. "
+            "This summarizes average error on the 2012 holdout, not expected error for this "
+            "scenario or a guarantee of future accuracy."
+        )
     if cluster_hour_reference:
         st.markdown(f"**K-Means historical reference:** {cluster_hour_reference}")
         st.caption("Observed across dates and weather conditions in the matched group; not a forecast.")
@@ -1475,7 +1774,15 @@ def model_summary(model_name, values, day, hour, workingday, *, scenario_series=
     """One model tab: selected hour, peak, daily total and a large 24-hour chart."""
     stats = model_day_stats(values, hour)
     accent = "decision-tree" if model_name == DECISION_TREE else "knn"
-    section_title(f"{MODEL_LABELS[model_name]} · {day:{DATE_FORMAT}}", level=3, accent=accent)
+    future_model = day > MAX_DATE
+    future_dt = future_model and model_name == DECISION_TREE
+    future_knn = future_model and model_name == IMPROVED_KNN
+    title = (
+        "Future Decision Tree" if future_dt
+        else "Future KNN" if future_knn
+        else MODEL_LABELS[model_name]
+    )
+    section_title(f"{title} · {day:{DATE_FORMAT}}", level=3, accent=accent)
     metric_cols = st.columns(4)
     metric_cols[0].metric(
         f"Selected hour · {hour:02d}:00",
@@ -1484,7 +1791,15 @@ def model_summary(model_name, values, day, hour, workingday, *, scenario_series=
     metric_cols[1].metric("Forecast peak time", f"{stats['peak_hour']:02d}:00")
     metric_cols[2].metric("Forecast peak", f"{stats['peak']:,.0f} rentals/hour")
     metric_cols[3].metric("24-hour total", f"{stats['total']:,.0f} rentals")
-    if model_name == DECISION_TREE:
+    if future_model:
+        metrics = future_holdout_metrics(model_name)
+        st.markdown(
+            "**Historical year-holdout performance (2011 → 2012):** "
+            f"RMSE {metrics['RMSE']:.2f} · MAE {metrics['MAE']:.2f} "
+            f"· R² {metrics['R2']:.4f}. "
+            "This is not a measured accuracy for the selected future date."
+        )
+    elif model_name == DECISION_TREE:
         st.markdown(f"**Test performance:** RMSE 87.02 · MAE {TEST_MAE[DECISION_TREE]:.2f} · R² 0.844.")
     else:
         st.markdown(
@@ -1512,9 +1827,9 @@ def model_summary(model_name, values, day, hour, workingday, *, scenario_series=
     )
     st.divider()
     if model_name == DECISION_TREE:
-        decision_tree_notes()
+        decision_tree_notes(future_model=future_dt)
     else:
-        knn_notes()
+        knn_notes(future_model=future_knn)
 
 
 def rank_historical_groups(features):
@@ -1610,7 +1925,8 @@ def kmeans_scenario_match(day, hour, *, holiday, weather_option, temp, humidity,
             st.session_state.pop(KMEANS_MATCH_STATE, None)
             ranking = None
             try:
-                features = to_features(
+                feature_builder = to_features if day <= MAX_DATE else scenario_features
+                features = feature_builder(
                     day,
                     hour=hour,
                     season=season_for_date(day),
@@ -1788,7 +2104,19 @@ def render_prototype():
         </header>
         """
     )
-    st.markdown("Explore network-wide rental demand for 2011–2012 scenarios.")
+    st.markdown(
+        "Estimate rental demand using patterns learned from 2011–2012. "
+        "Historical dates are labeled Historical scenario; dates after 2012 use Future models."
+    )
+    st.caption(
+        "Scenario forecast: the raw calendar date is not a model input. The selected "
+        "date is converted into hour, calendar, working-day and weather features; "
+        "future dates reuse patterns learned from 2011–2012, and weather is assumed "
+        "rather than forecasted. Data: "
+        "[UCI Machine Learning Repository — Bike Sharing Dataset]"
+        "(https://archive.ics.uci.edu/dataset/275/bike+sharing+dataset) "
+        "(Capital Bikeshare, Washington, D.C., 2011–2012)."
+    )
 
     with st.container(border=True, key="scenario-panel"):
         mode = st.radio(
@@ -1798,31 +2126,42 @@ def render_prototype():
             key="forecast-mode",
             help="Date range sums 24 hourly predictions per day across the selected period.",
         )
-        st.markdown("**Choose dates → Set weather → Run forecast**")
+        st.markdown("**Choose a forecast date → Set assumed weather → Run forecast**")
         calendar_col, weather_col = st.columns(2, gap="large")
         days = 0
         holidays = ()
         holiday_dates = ""
         with calendar_col:
-            section_title("Date & time" if mode == "Single day" else "Dates")
+            section_title("Forecast date & time" if mode == "Single day" else "Forecast period")
             if mode == "Single day":
                 start_date = end_date = None
-                day = calendar_date("Date", date(2012, 6, 15), key="single_day")
+                day = calendar_date("Forecast date", default_forecast_date(), key="single_day")
                 hour = st.selectbox(
                     "🕗 Hour", range(24), index=8, format_func=lambda h: f"{h:02d}:00",
                 )
-                holiday_setting = st.selectbox(
-                    "Public holiday setting",
-                    ("Use recorded status", "Treat as public holiday", "Treat as non-holiday"),
-                    help="Recorded status comes from the 2011–2012 hour.csv dataset. "
-                    "Override it to compare what-if scenarios on the same date.",
-                )
-                recorded_holiday = day in RECORDED_HOLIDAYS
-                holiday = {
-                    "Use recorded status": recorded_holiday,
-                    "Treat as public holiday": True,
-                    "Treat as non-holiday": False,
-                }[holiday_setting]
+                is_future = day is not None and day > MAX_DATE
+                if is_future:
+                    holiday_setting = st.selectbox(
+                        "Public holiday assumption",
+                        ("Treat as non-holiday", "Treat as public holiday"),
+                        help="Future public holidays are not known from the 2011–2012 dataset. "
+                        "Choose an assumption for this scenario.",
+                    )
+                    recorded_holiday = None
+                    holiday = holiday_setting == "Treat as public holiday"
+                else:
+                    holiday_setting = st.selectbox(
+                        "Public holiday setting",
+                        ("Use recorded status", "Treat as public holiday", "Treat as non-holiday"),
+                        help="Recorded status comes from the 2011–2012 hour.csv dataset. "
+                        "Override it to compare what-if scenarios on the same date.",
+                    )
+                    recorded_holiday = day in RECORDED_HOLIDAYS
+                    holiday = {
+                        "Use recorded status": recorded_holiday,
+                        "Treat as public holiday": True,
+                        "Treat as non-holiday": False,
+                    }[holiday_setting]
                 workingday = day is not None and is_working_day(day, holiday)
                 if day is not None:
                     days = 1
@@ -1831,20 +2170,35 @@ def render_prototype():
                         f"Weekday: **{day:%A}**",
                         f"Dataset season: **{SEASONS[season]}**",
                         f"Working day: **{'Yes' if workingday else 'No'}**",
-                        f"Recorded public holiday: **{'Yes' if recorded_holiday else 'No'}**",
                     ]
-                    if holiday_setting != "Use recorded status":
-                        day_details.append(f"Applied to forecast: **{'Yes' if holiday else 'No'}**")
+                    if is_future:
+                        day_details.extend([
+                            f"Public holiday assumption: **{'Yes' if holiday else 'No'}**",
+                            "Historical holiday record: **Not available for future dates**",
+                        ])
+                    else:
+                        day_details.append(
+                            f"Recorded public holiday: **{'Yes' if recorded_holiday else 'No'}**"
+                        )
+                        if holiday_setting != "Use recorded status":
+                            day_details.append(
+                                f"Applied to forecast: **{'Yes' if holiday else 'No'}**"
+                            )
                     st.markdown("  \n".join(day_details))
             else:
                 day = hour = None
                 holiday = False
                 workingday = None
-                start_date = calendar_date("Start date", date(2012, 6, 1), key="range_start")
-                end_date = calendar_date("End date", date(2012, 6, 7), key="range_end")
+                default_start = default_forecast_date()
+                default_end = min(
+                    default_start + timedelta(days=DEFAULT_RANGE_DAYS - 1),
+                    ALLOWED_MAX_DATE,
+                )
+                start_date = calendar_date("Forecast start", default_start, key="range_start")
+                end_date = calendar_date("Forecast end", default_end, key="range_end")
                 if start_date is not None and end_date is not None:
                     if start_date > end_date:
-                        st.error("End date must be on or after the start date.")
+                        st.error("Forecast end must be on or after the forecast start.")
                     else:
                         days = (end_date - start_date).days + 1
                         st.caption(
@@ -1852,16 +2206,31 @@ def render_prototype():
                         )
                         holidays = tuple(day for day in RECORDED_HOLIDAYS if start_date <= day <= end_date)
                         holiday_dates = ", ".join(day.strftime(DATE_FORMAT) for day in holidays)
-                        st.caption(
-                            f"Recorded public holidays applied: **{holiday_dates}**"
-                            if holidays else "No recorded public holidays in this range."
-                        )
+                        if end_date <= MAX_DATE:
+                            st.caption(
+                                f"Recorded public holidays applied: **{holiday_dates}**"
+                                if holidays else "No recorded public holidays in this range."
+                            )
+                        elif holidays:
+                            st.caption(
+                                f"Recorded public holidays applied for 2011–2012 dates: "
+                                f"**{holiday_dates}**. Future public holidays are unknown and "
+                                "treated as non-holidays."
+                            )
+                        else:
+                            st.caption(
+                                "Future public holidays are unknown; weekdays are treated as "
+                                "working days and weekends as non-working days."
+                            )
 
         with weather_col:
             section_title("Weather assumptions")
             weather_option = st.selectbox("🌤️ Weather Situation", list(WEATHER_OPTIONS))
             weather, _ = WEATHER_OPTIONS[weather_option]
-            st.caption("Weather options are mapped to the four categories in the training data.")
+            st.caption(
+                "Weather options are mapped to the four categories in the training data. "
+                "Weather is an assumption for the scenario, not a forecast."
+            )
             first_date, last_date = (day, day) if mode == "Single day" else (start_date, end_date)
             snow_blocked = (
                 days > 0
@@ -1882,6 +2251,10 @@ def render_prototype():
             humidity_col, wind_col = st.columns(2)
             humidity = humidity_col.slider("💧 Humidity (%)", 0, 100, 60)
             wind = wind_col.slider("🌬️ Wind Speed (km/h)", 0, int(WIND_MAX_KMH), 15)
+            st.caption(
+                "The initial temperature, humidity and wind values are illustrative; "
+                "adjust them to the conditions you want to test."
+            )
             sensitivity_date = day if mode == "Single day" else start_date
             spreads = weather_sensitivity_controls(sensitivity_date, days=days, mode=mode)
             settings = weather_scenarios(temp, humidity, wind, spreads)
@@ -1897,7 +2270,7 @@ def render_prototype():
     base_weather = f"{weather_option} · {temp:g} °C · {humidity}% humidity · {wind} km/h wind"
 
     if mode == "Single day":
-        section_title("Forecasts and historical analysis")
+        section_title("Demand forecast")
         if day is None:
             st.info("Select a date to continue.")
         button = "Predict Rental Demand"
@@ -1912,6 +2285,14 @@ def render_prototype():
             st.caption(
                 f"**Base forecast:** {base_weather} · Public holiday applied: {'Yes' if holiday else 'No'}"
             )
+            if day > MAX_DATE and DECISION_TREE in forecasts:
+                st.info(
+                    "Future Decision Tree uses the year-agnostic model trained on 2011–2012 "
+                    "without year, month or raw-date inputs. Future KNN uses its selected "
+                    "week-of-year pipeline. Neither model has observed future-date accuracy."
+                )
+            elif day <= MAX_DATE:
+                st.info("Historical scenario using the legacy models.")
         elif day is not None and "last_prediction" not in st.session_state:
             st.caption("Predicted hourly rentals: -- rentals/hour")
         for model_name, error in errors.items():
@@ -1932,6 +2313,7 @@ def render_prototype():
                     humidity=humidity,
                     wind=wind,
                     scenarios=scenarios,
+                    future_dt=day > MAX_DATE,
                     cluster_hour_reference=kmeans_hour_reference_text(
                         day, hour, holiday=holiday, weather_option=weather_option,
                         temp=temp, humidity=humidity, wind=wind,
@@ -1986,6 +2368,14 @@ def render_prototype():
             st.caption(
                 f"**Base forecast:** {base_weather} · Public holidays applied: {holiday_dates or 'None'}"
             )
+            if end_date > MAX_DATE:
+                st.info(
+                    "For Decision Tree results, dates through 31 Dec 2012 use the legacy "
+                    "historical model; later dates use Future DT. KNN follows the same "
+                    "historical/Future routing. No future-date accuracy is available."
+                )
+            else:
+                st.info("Historical scenario using the legacy models.")
             period_outlook(period_hourly, scenarios=scenarios)
             st.divider()
             fleet_preparation(period_hourly, scenarios=scenarios)
