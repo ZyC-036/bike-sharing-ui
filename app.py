@@ -6,13 +6,17 @@ from functools import partial
 from html import escape
 from math import ceil
 from pathlib import Path
+from pickle import UnpicklingError
 
 import altair as alt
+import joblib
 import pandas as pd
 import streamlit as st
+from sklearn.cluster import KMeans
 
 from src.prediction import (
     DECISION_TREE,
+    FEATURES,
     IMPROVED_KNN,
     MAX_DATE,
     MIN_DATE,
@@ -26,11 +30,17 @@ from src.prediction import (
     predict_daily,
     predict_period,
     season_for_date,
+    to_features,
 )
 
 APP_DIR = Path(__file__).resolve().parent
 MODEL_DIR = APP_DIR / "models"
 HOURLY_REFERENCE = APP_DIR / "data" / "hourly_demand_reference.csv"
+KMEANS_TITLE = "K-Means · historical demand profiles"
+KMEANS_PREPROCESSOR_FILE = "preprocessor.joblib"
+KMEANS_MODEL_FILE = "kmeans_model.joblib"
+# Task 4.3 displays sklearn's 0-based labels as Groups 1–3.
+KMEANS_MEDIANS = {1: 62, 2: 118, 3: 206}
 DATE_FORMAT = "%d %b %Y"
 MONTH_NUMBERS = {
     name: number
@@ -1409,9 +1419,88 @@ def model_summary(model_name, values, day, hour, workingday, *, scenario_series=
         knn_notes()
 
 
+def closest_historical_group(features):
+    """Apply the saved Task 2 preprocessor and Task 4.3 cluster centres."""
+    preprocessor = joblib.load(MODEL_DIR / KMEANS_PREPROCESSOR_FILE)
+    model = joblib.load(MODEL_DIR / KMEANS_MODEL_FILE)
+
+    raw_names = list(preprocessor.feature_names_in_)
+    transformed_names = list(preprocessor.get_feature_names_out())
+    if (
+        len(raw_names) != len(FEATURES)
+        or set(raw_names) != set(FEATURES)
+        or len(transformed_names) != 52
+        or not isinstance(model, KMeans)
+        or model.n_clusters != len(KMEANS_MEDIANS)
+        or model.n_features_in_ != len(transformed_names)
+        or list(getattr(model, "feature_names_in_", ())) != transformed_names
+    ):
+        raise ValueError("Use the matching Task 2 preprocessor and three-cluster Task 4.3 model.")
+
+    raw = pd.DataFrame([features], columns=raw_names)
+    prepared = pd.DataFrame(preprocessor.transform(raw), columns=transformed_names)
+    return int(model.predict(prepared)[0]) + 1
+
+
+def kmeans_scenario_match(day, hour, *, holiday, weather_option, temp, humidity, wind, ready):
+    with st.container(border=True):
+        section_title("Closest historical cluster", level=4, accent="historical")
+        if day is not None:
+            st.write(
+                f"**{day:{DATE_FORMAT}} · {hour:02d}:00 · {weather_option}**  \n"
+                f"{temp:g} °C · Humidity {humidity}% · Wind {wind} km/h · "
+                f"Public holiday: {'Yes' if holiday else 'No'}"
+            )
+        st.caption(
+            "Uses the base weather settings. The historical median describes past rentals "
+            "in the matched group; it is not a rental forecast."
+        )
+
+        state_key = "last_historical_cluster"
+        missing = [
+            filename for filename in (KMEANS_PREPROCESSOR_FILE, KMEANS_MODEL_FILE)
+            if not (MODEL_DIR / filename).is_file()
+        ]
+        inputs = (day, hour, holiday, weather_option, temp, humidity, wind)
+        last_inputs, group = st.session_state.get(state_key, (None, None))
+        if not ready or missing or inputs != last_inputs:
+            st.session_state.pop(state_key, None)
+            group = None
+
+        submitted = st.button("Find closest cluster", disabled=not ready or bool(missing))
+        if missing:
+            files = ", ".join(f"`models/{filename}`" for filename in missing)
+            st.info(f"Cluster matching is unavailable. Missing {files}.")
+        elif not ready:
+            st.info("Select a valid date and weather scenario to find a match.")
+        elif submitted:
+            st.session_state.pop(state_key, None)
+            group = None
+            try:
+                features = to_features(
+                    day,
+                    hour=hour,
+                    season=season_for_date(day),
+                    holiday=holiday,
+                    workingday=is_working_day(day, holiday),
+                    weathersit=WEATHER_OPTIONS[weather_option][0],
+                    temp_c=temp,
+                    humidity_pct=humidity,
+                    wind_kmh=wind,
+                )
+                group = closest_historical_group(features)
+                st.session_state[state_key] = (inputs, group)
+            except (OSError, ValueError, AttributeError, ImportError, EOFError, UnpicklingError, TypeError) as exc:
+                st.error(f"Cluster matching is unavailable: {exc}")
+        if group is not None:
+            st.markdown(
+                f"**Closest match: Group {group}**  \n"
+                f"Historical median: **{KMEANS_MEDIANS[group]:,} rentals/hour**"
+            )
+
+
 def kmeans_profiles():
     """Show the historical K-Means profiles in either prediction mode."""
-    section_title("K-Means · historical demand profiles", level=3, accent="historical")
     st.caption("Based on 12,165 historical training hours.")
     st.write(
         "K-means grouped past hours with similar calendar and weather conditions. "
@@ -1419,23 +1508,23 @@ def kmeans_profiles():
         "historical observations, not future predictions."
     )
     st.markdown(
-        """
+        f"""
         | Group | Historical hours | Median rentals/hour | Mean rentals/hour | Most common hour | Working-day share |
         |---|---:|---:|---:|---:|---:|
-        | 1 | 4,715 | 62 | 106.7 | 06:00 | 69.4% |
-        | 2 | 3,880 | 118 | 153.7 | 16:00 | 66.4% |
-        | 3 | 3,570 | 206 | 237.0 | 15:00 | 69.4% |
+        | 1 | 4,715 | {KMEANS_MEDIANS[1]} | 106.7 | 06:00 | 69.4% |
+        | 2 | 3,880 | {KMEANS_MEDIANS[2]} | 153.7 | 16:00 | 66.4% |
+        | 3 | 3,570 | {KMEANS_MEDIANS[3]} | 237.0 | 15:00 | 69.4% |
         """
     )
     st.markdown(
-        "- **Group 1** — highest humidity and lowest wind; median 62 rentals/hour.\n"
-        "- **Group 2** — lowest humidity and highest wind; median 118 rentals/hour.\n"
-        "- **Group 3** — highest temperature; median 206 rentals/hour."
+        "- **Group 1** — highest humidity and lowest wind.\n"
+        "- **Group 2** — lowest humidity and highest wind.\n"
+        "- **Group 3** — highest temperature."
     )
 
     group_data = pd.DataFrame({
         "Group": ["1", "2", "3"],
-        "Median rentals/hour": [62, 118, 206],
+        "Median rentals/hour": list(KMEANS_MEDIANS.values()),
         "Mean rentals/hour": [106.7, 153.7, 237.0],
         "Historical hours": [4715, 3880, 3570],
     })
@@ -1517,8 +1606,7 @@ def kmeans_profiles():
         """
     )
     st.caption(
-        "Only 2 public-holiday dates met this filter, so that row is highly uncertain. "
-        "No cluster model is loaded in this app, so the current scenario is not matched to a group."
+        "Only 2 public-holiday dates met this filter, so that row is highly uncertain."
     )
 
 
@@ -1707,8 +1795,14 @@ def render_prototype():
                     f'the {KNN_LABEL} 24-hour outlook.</div>'
                 )
         with kmeans_panel:
+            section_title(KMEANS_TITLE, level=3, accent="historical")
+            kmeans_scenario_match(
+                day, hour, holiday=holiday, weather_option=weather_option,
+                temp=temp, humidity=humidity, wind=wind, ready=ready,
+            )
             kmeans_profiles()
     else:
+        st.session_state.pop("last_historical_cluster", None)
         section_title("Forecast results")
         button = "Estimate Period Demand"
         submitted = st.button(button, type="primary", disabled=not ready)
@@ -1729,6 +1823,7 @@ def render_prototype():
             st.error(f"{model_name}: {error}")
         st.divider()
         section_title("Historical analysis", accent="historical")
+        section_title(KMEANS_TITLE, level=3, accent="historical")
         kmeans_profiles()
 
 
