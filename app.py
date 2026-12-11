@@ -36,10 +36,11 @@ from src.prediction import (
 APP_DIR = Path(__file__).resolve().parent
 MODEL_DIR = APP_DIR / "models"
 HOURLY_REFERENCE = APP_DIR / "data" / "hourly_demand_reference.csv"
+KMEANS_HOURLY_REFERENCE = APP_DIR / "data" / "kmeans_hourly_reference.csv"
 KMEANS_TITLE = "K-Means · historical demand profiles"
 KMEANS_PREPROCESSOR_FILE = "preprocessor.joblib"
 KMEANS_MODEL_FILE = "kmeans_model.joblib"
-KMEANS_MATCH_STATE = "last_historical_cluster_ranking"
+KMEANS_MATCH_STATE = "last_historical_cluster_distances"
 # Task 4.3 displays sklearn's 0-based labels as Groups 1–3.
 KMEANS_MEDIANS = {1: 62, 2: 118, 3: 206}
 DATE_FORMAT = "%d %b %Y"
@@ -71,6 +72,8 @@ WEATHER_OPTIONS = {
 }
 KNN_LABEL = "K-Nearest Neighbour Regression"
 MODEL_LABELS = {DECISION_TREE: DECISION_TREE, IMPROVED_KNN: KNN_LABEL}
+TEST_HOURS = 5_214
+TEST_MAE = {DECISION_TREE: 57.54, IMPROVED_KNN: 56.32}
 MODEL_COLORS = {DECISION_TREE: "#FFD66B", IMPROVED_KNN: "#D6ABFF"}
 HISTORICAL_AVERAGE = "Historical average"
 HISTORICAL_COLOR = "#B9C4D2"
@@ -265,7 +268,7 @@ PAGE_STYLE = """
 }
 .st-key-forecast-mode [role="radiogroup"] label:active { transform: scale(.98); }
 .st-key-scenario-panel, .st-key-outlook-panel,
-.st-key-summary-panel, .st-key-history-panel {
+.st-key-history-panel {
     background: var(--tile);
     border-color: #7698b144;
 }
@@ -300,7 +303,6 @@ PAGE_STYLE = """
 }
 .weather-card dt { color: #b9ccdc; }
 .weather-card dd { margin: 0; font-weight: 650; }
-.st-key-summary-panel [data-testid="stMetricValue"] { font-size: 1.25rem; }
 [data-testid="stMetricLabel"] { color: #bfd0df; }
 [data-testid="stMetricValue"] { color: #f0f6fc; }
 [data-testid="stTabs"] [role="tab"] {
@@ -340,10 +342,17 @@ PAGE_STYLE = """
     border-radius: 6px;
     font-weight: 700;
 }
-.cluster-ranking li:first-child span {
+.cluster-ranking-badge {
     margin-inline-start: .55rem;
     font-size: .9em;
 }
+.cluster-ranking-entry, .cluster-ranking-stats {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: .85rem;
+}
+.cluster-ranking-entry { justify-content: space-between; }
+.cluster-ranking-stats { font-variant-numeric: tabular-nums; }
 .st-key-kmeans-detail-tables { container-type: inline-size; }
 .st-key-kmeans-detail-tables [data-testid="stHorizontalBlock"] {
     display: grid;
@@ -465,9 +474,6 @@ html[data-theme="light"] .stApp [data-testid="stCaptionContainer"] {
         width: auto;
         min-width: 0;
     }
-    [data-testid="stHorizontalBlock"]:has(.st-key-outlook-panel) > [data-testid="stColumn"]:last-child {
-        grid-column: 1 / -1;
-    }
 }
 @media (max-width: 620px) {
     [data-testid="stHorizontalBlock"]:has(.st-key-outlook-panel) {
@@ -568,7 +574,7 @@ def prediction_overview(forecasts, day, hour):
     rows = []
     for model in MODEL_FILES:
         value = (
-            f'<strong>{forecasts[model][hour]:,.0f}</strong> <span class="prediction-unit">bikes/hour</span>'
+            f'<strong>{forecasts[model][hour]:,.0f}</strong> <span class="prediction-unit">rentals/hour</span>'
             if model in forecasts else "Unavailable"
         )
         rows.append(
@@ -606,8 +612,8 @@ def comparison_table(forecasts, hour):
         )
     with st.container(key="model-comparison"):
         st.markdown("\n".join([
-            "| Model | Selected hour (bikes/hour) | Forecast peak time | "
-            "Forecast peak (bikes/hour) | 24-hour total (rentals) |",
+            "| Model | Selected hour (rentals/hour) | Forecast peak time | "
+            "Forecast peak (rentals/hour) | 24-hour total (rentals) |",
             "|---|---:|---:|---:|---:|",
             *rows,
         ]))
@@ -961,6 +967,46 @@ def fleet_daily_summary(hourly, *, method, rides_per_bike, ride_minutes, utiliza
     return daily.sort_values("Date").reset_index(drop=True)
 
 
+def fleet_availability_check(fleet_series):
+    with st.container(border=True):
+        section_title("Fleet availability check (optional)", level=4)
+        if not st.toggle("Compare with available bikes", key="compare_fleet_availability"):
+            return
+        available = st.number_input(
+            "Available bikes across the system",
+            min_value=0,
+            step=1,
+            value=None,
+            placeholder="Enter a bike count",
+            key="available_bikes",
+        )
+        st.caption(
+            "This is a user-entered availability assumption, not recorded inventory. The same number "
+            "is used for every selected date. It is compared with the base-weather estimate for the current fleet method."
+        )
+        if available is None:
+            return
+
+        comparison = fleet_series.sort_values("Date", kind="stable").assign(
+            **{"Available bikes": available}
+        )
+        gap = comparison["Bikes needed"] - available
+        comparison["Estimated shortfall"] = gap.clip(lower=0)
+        comparison["Estimated surplus"] = (-gap).clip(lower=0)
+        st.dataframe(
+            comparison.reset_index(drop=True),
+            column_config={
+                "Date": st.column_config.DateColumn(format="DD MMM YYYY"),
+                **{
+                    name: st.column_config.NumberColumn(format="localized")
+                    for name in ("Bikes needed", "Available bikes", "Estimated shortfall", "Estimated surplus")
+                },
+            },
+            hide_index=True,
+            width="stretch",
+        )
+
+
 def fleet_preparation(period_hourly, *, scenarios=None):
     """Turn the period demand forecasts into a rough daily bicycle estimate."""
     section_title("Fleet preparation (illustrative estimate)", level=3)
@@ -1141,6 +1187,7 @@ def fleet_preparation(period_hourly, *, scenarios=None):
         "The estimate ignores station-level distribution, maintenance, rebalancing, and "
         "bike availability. K-Means is historical context only and is not used in this calculation."
     )
+    fleet_availability_check(fleet_series)
 
 
 def historical_day_profile(workingday):
@@ -1220,13 +1267,13 @@ def hourly_outlook(
     )
     base = alt.Chart(line_series).encode(
         x=axis,
-        y=alt.Y("Rentals:Q", title="Bikes/hour", scale=alt.Scale(zero=True)),
+        y=alt.Y("Rentals:Q", title="Rentals/hour", scale=alt.Scale(zero=True)),
         color=alt.Color(
             "Series:N",
             scale=alt.Scale(domain=list(colors), range=list(colors.values())),
             legend=alt.Legend(title=None, orient="top", labelFontSize=15, labelLimit=280, symbolOpacity=1, symbolSize=100),
         ),
-        tooltip=["Series:N", "Time:N", alt.Tooltip("Rentals:Q", format=",.1f", title="Bikes/hour")],
+        tooltip=["Series:N", "Time:N", alt.Tooltip("Rentals:Q", format=",.0f", title="Rentals/hour")],
     )
     selected = (
         alt.Chart(pd.DataFrame({"Hour": [selected_hour]}))
@@ -1250,7 +1297,7 @@ def hourly_outlook(
         background = (
             alt.Chart(band)
             .mark_area(opacity=0.16, color="#8FA9C4")
-            .encode(x=axis, y=alt.Y("Low:Q", title="Bikes/hour"), y2="High:Q")
+            .encode(x=axis, y=alt.Y("Low:Q", title="Rentals/hour"), y2="High:Q")
         )
     chart = background + selected + lines + peak_points
     st.altair_chart(
@@ -1269,7 +1316,7 @@ def hourly_outlook(
     if show_peak_summary:
         st.write(
             " · ".join(
-                f"**{row.Series} forecast peak:** {row.Time} ({row.Rentals:,.0f} bikes/hour)"
+                f"**{row.Series} forecast peak:** {row.Time} ({row.Rentals:,.0f} rentals/hour)"
                 for row in peaks.itertuples(index=False)
             )
         )
@@ -1291,19 +1338,21 @@ def historical_comparison(estimates, hour, workingday, history):
         return
 
     day_type = "working day" if workingday else "non-working day"
-    st.metric(f"Historical average · {hour:02d}:00 on {day_type}s", f"{mean_rentals:,.1f} bikes/hour")
+    st.metric(f"Historical average · {hour:02d}:00 on {day_type}s", f"{mean_rentals:,.0f} rentals/hour")
     st.caption(
-        f"Observed rentals across {observations:,} matching hours in the training period. "
-        "Matches the hour and day type across all recorded weather conditions."
+        f"Average of {observations:,} matching hours in the training period. Each individual hour is "
+        f"a whole number of rentals; the average is {mean_rentals:,.1f} rentals/hour before rounding. "
+        "Percentages below use the unrounded average. Matches the hour and day type across all "
+        "recorded weather conditions."
     )
     comparison = [
-        f"| {MODEL_LABELS[model]} | {estimate:,.1f} | {100 * (estimate / mean_rentals - 1):+.1f}% |"
+        f"| {MODEL_LABELS[model]} | {estimate:,.0f} | {100 * (estimate / mean_rentals - 1):+.1f}% |"
         for model, estimate in estimates.items()
     ]
     st.markdown("\n".join([
-        "| Series | Bikes/hour | Vs. historical average |",
+        "| Series | Rentals/hour (average) | Vs. historical average |",
         "|---|---:|---:|",
-        f"| **{HISTORICAL_AVERAGE} (observed)** | **{mean_rentals:,.1f}** | Reference |",
+        f"| **{HISTORICAL_AVERAGE} (observed)** | **{mean_rentals:,.0f}** | Reference |",
         *comparison,
     ]))
 
@@ -1339,7 +1388,7 @@ def forecast_gap(estimates, hour):
         st.caption("Both models need to run to calculate a forecast gap.")
     else:
         gap = max(estimates.values()) - min(estimates.values())
-        st.metric("Model gap", f"{gap:,.1f} bikes/hour")
+        st.metric("Model gap", f"{gap:,.0f} rentals/hour")
         st.caption("Difference between the two estimates. It is not a prediction interval.")
 
 
@@ -1357,7 +1406,7 @@ def demand_insights(
 ):
     estimates = {model_name: values[hour] for model_name, values in forecasts.items()}
     history = historical_day_profile(workingday) if forecasts else None
-    weather_col, outlook_col, summary_col = st.columns([1.05, 2.45, 1.2])
+    weather_col, outlook_col = st.columns([1.05, 3.65])
     with weather_col:
         selected_weather(
             day, hour, weather_option=weather_option, temp=temp, humidity=humidity, wind=wind,
@@ -1371,18 +1420,27 @@ def demand_insights(
                 '<div class="outlook-placeholder">Click Predict Rental Demand to compare '
                 'the two models across the selected day.</div>'
             )
-    with summary_col, st.container(border=True, key="summary-panel"):
-        forecast_gap(estimates, hour)
     if forecasts:
         with st.container(border=True, key="history-panel"):
             historical_comparison(estimates, hour, workingday, history)
 
 
 def overall_summary(
-    forecasts, day, hour, workingday, *, weather_option, temp, humidity, wind, scenarios=None,
+    forecasts, day, hour, workingday, *, weather_option, temp, humidity, wind,
+    scenarios=None, cluster_hour_reference=None,
 ):
     """Overall tab: both models, combined chart, model gap, history and sensitivity."""
     prediction_overview(forecasts, day, hour)
+    forecast_gap({name: values[hour] for name, values in forecasts.items()}, hour)
+    st.caption(
+        f"**Test-set MAE (same {TEST_HOURS:,} historical hours):** "
+        f"Decision Tree {TEST_MAE[DECISION_TREE]:.2f} · "
+        f"{KNN_LABEL} {TEST_MAE[IMPROVED_KNN]:.2f} (exploratory), in rentals/hour. "
+        "This summarizes average error on the test set, not expected error for this scenario."
+    )
+    if cluster_hour_reference:
+        st.markdown(f"**K-Means historical reference:** {cluster_hour_reference}")
+        st.caption("Observed across dates and weather conditions in the matched group; not a forecast.")
     comparison_table(forecasts, hour)
     if scenarios:
         sensitivity_rows = []
@@ -1420,23 +1478,23 @@ def model_summary(model_name, values, day, hour, workingday, *, scenario_series=
     metric_cols = st.columns(4)
     metric_cols[0].metric(
         f"Selected hour · {hour:02d}:00",
-        f"{stats['selected']:,.0f} bikes/hour",
+        f"{stats['selected']:,.0f} rentals/hour",
     )
     metric_cols[1].metric("Forecast peak time", f"{stats['peak_hour']:02d}:00")
-    metric_cols[2].metric("Forecast peak", f"{stats['peak']:,.0f} bikes/hour")
+    metric_cols[2].metric("Forecast peak", f"{stats['peak']:,.0f} rentals/hour")
     metric_cols[3].metric("24-hour total", f"{stats['total']:,.0f} rentals")
     if model_name == DECISION_TREE:
-        st.markdown("**Test performance:** RMSE 87.02 · MAE 57.54 · R² 0.844.")
+        st.markdown(f"**Test performance:** RMSE 87.02 · MAE {TEST_MAE[DECISION_TREE]:.2f} · R² 0.844.")
     else:
         st.markdown(
-            "**Test performance (exploratory):** RMSE 82.91 · MAE 56.32 · R² 0.8585."
+            f"**Test performance (exploratory):** RMSE 82.91 · MAE {TEST_MAE[IMPROVED_KNN]:.2f} · R² 0.8585."
         )
     if scenario_series:
         totals = [sum(scenario_values) for scenario_values in scenario_series.values()]
         selected = [scenario_values[hour] for scenario_values in scenario_series.values()]
         st.markdown(
             f"**Weather sensitivity across {len(scenario_series)} scenarios:** "
-            f"selected hour {min(selected):,.0f}–{max(selected):,.0f} bikes/hour · "
+            f"selected hour {min(selected):,.0f}–{max(selected):,.0f} rentals/hour · "
             f"24-hour total {min(totals):,.0f}–{max(totals):,.0f} rentals.  \n"
             "Illustrative, not a probability interval."
         )
@@ -1459,7 +1517,7 @@ def model_summary(model_name, values, day, hour, workingday, *, scenario_series=
 
 
 def rank_historical_groups(features):
-    """Rank the saved Task 4.3 group centres by distance after Task 2 preprocessing."""
+    """Return group numbers and distances in nearest-first order."""
     preprocessor = joblib.load(MODEL_DIR / KMEANS_PREPROCESSOR_FILE)
     model = joblib.load(MODEL_DIR / KMEANS_MODEL_FILE)
 
@@ -1480,7 +1538,7 @@ def rank_historical_groups(features):
     prepared = pd.DataFrame(preprocessor.transform(raw), columns=transformed_names)
     distances = model.transform(prepared)[0]
     # In a tie, keep the lower group number first, as in KMeans.predict().
-    return [group for group, _ in sorted(enumerate(distances, start=1), key=lambda pair: pair[1])]
+    return sorted(enumerate(distances.tolist(), start=1), key=lambda pair: pair[1])
 
 
 def kmeans_scenario_match(day, hour, *, holiday, weather_option, temp, humidity, wind, ready):
@@ -1533,17 +1591,29 @@ def kmeans_scenario_match(day, hour, *, holiday, weather_option, temp, humidity,
             except (OSError, ValueError, AttributeError, ImportError, EOFError, UnpicklingError, TypeError) as exc:
                 st.error(f"Cluster matching is unavailable: {exc}")
         if ranking:
-            winner, *other_groups = ranking
+            winner, closest_distance = ranking[0]
             st.markdown("**Historical group ranking**")
-            other_rows = "".join(f"<li>Group {group}</li>" for group in other_groups)
-            st.html(
-                f'<ol class="cluster-ranking"><li>Group {winner} <span>Closest</span></li>'
-                f"{other_rows}</ol>"
-            )
+            rows = []
+            for group, distance in ranking:
+                closeness = closest_distance / distance if distance else 1.0
+                percentage = f"{closeness * 100:.1f}".removesuffix(".0")
+                badge = ' <span class="cluster-ranking-badge">Closest</span>' if group == winner else ""
+                rows.append(
+                    '<li><div class="cluster-ranking-entry">'
+                    f"<span>Group {group}{badge}</span>"
+                    '<span class="cluster-ranking-stats">'
+                    f"<span>Relative closeness: <strong>{percentage}%</strong></span>"
+                    f"<span>Distance: {distance:.3f}</span>"
+                    "</span></div></li>"
+                )
+            st.html(f'<ol class="cluster-ranking">{"".join(rows)}</ol>')
             st.markdown(
                 f"Group {winner} historical median: **{KMEANS_MEDIANS[winner]:,} rentals/hour**"
             )
-            st.caption("Ranked from nearest to farthest using the saved K-Means cluster centres.")
+            st.caption(
+                "Relative closeness = nearest distance ÷ group distance × 100%. "
+                "The closest group is the 100% reference. This is not a probability or a confidence score."
+            )
 
 
 def kmeans_profiles():
@@ -1648,9 +1718,9 @@ def kmeans_profiles():
         """
         | Day type | Observed days | Observed hours | Average peak hour |
         |---|---:|---:|---:|
-        | Workday | 63 | 1,136 | 17:00 · 531.2 bikes/hour |
-        | Regular weekend | 26 | 474 | 13:00 · 369.4 bikes/hour |
-        | Public holiday | 2 | 15 | 16:00 · 452.0 bikes/hour |
+        | Workday | 63 | 1,136 | 17:00 · 531.2 rentals/hour |
+        | Regular weekend | 26 | 474 | 13:00 · 369.4 rentals/hour |
+        | Public holiday | 2 | 15 | 16:00 · 452.0 rentals/hour |
         """
     )
     st.caption(
@@ -1795,7 +1865,7 @@ def render_prototype():
                 f"**Base forecast:** {base_weather} · Public holiday applied: {'Yes' if holiday else 'No'}"
             )
         elif day is not None and "last_prediction" not in st.session_state:
-            st.caption("Predicted hourly rentals: -- bikes/hour")
+            st.caption("Predicted hourly rentals: -- rentals/hour")
         for model_name, error in errors.items():
             st.error(f"{model_name}: {error}")
 
@@ -1899,7 +1969,7 @@ def main():
         st.caption("Reference scores from Task 4.4 on the same 5,214 historical test hours.")
         st.markdown(
             f"""
-            | Model | RMSE (bikes/hour) | MAE (bikes/hour) | R² |
+            | Model | RMSE (rentals/hour) | MAE (rentals/hour) | R² |
             |---|---:|---:|---:|
             | Baseline (hour × working-day status) | 158.91 | 114.97 | 0.480 |
             | Decision Tree | 87.02 | 57.54 | 0.844 |
