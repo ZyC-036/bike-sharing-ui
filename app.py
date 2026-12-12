@@ -118,20 +118,20 @@ SENSITIVITY_SEASON_DEFAULTS = {
 SENSITIVITY_MAX_DAYS = 31
 WEATHER_PALETTES = {
     1: {
-        "sky-top": "#20394F", "sky-bottom": "#101D2B", "sky-glow": "#D6A84F30",
-        "tile": "#1C3043", "weather-highlight": "#4A4232", "accent": "#E0B45F",
+        "sky-top": "#20394F", "sky-bottom": "#101D2B", "sky-glow": "#619DDD48",
+        "tile": "#1C3043", "weather-highlight": "#365D7E", "accent": "#91D0FA",
     },
     2: {
-        "sky-top": "#2A3B4E", "sky-bottom": "#131F2D", "sky-glow": "#C9A85B30",
-        "tile": "#223446", "weather-highlight": "#494332", "accent": "#D6B96F",
+        "sky-top": "#2A3B4E", "sky-bottom": "#131F2D", "sky-glow": "#8DA5B740",
+        "tile": "#223446", "weather-highlight": "#435E73", "accent": "#B9D3E4",
     },
     3: {
-        "sky-top": "#22354E", "sky-bottom": "#111D2D", "sky-glow": "#C89B5B30",
-        "tile": "#203148", "weather-highlight": "#493C32", "accent": "#D8A96A",
+        "sky-top": "#22354E", "sky-bottom": "#111D2D", "sky-glow": "#708DBF45",
+        "tile": "#203148", "weather-highlight": "#3C567A", "accent": "#A4BFF0",
     },
     4: {
-        "sky-top": "#292F45", "sky-bottom": "#151B2C", "sky-glow": "#C6A56A30",
-        "tile": "#252D42", "weather-highlight": "#494234", "accent": "#D8BD82",
+        "sky-top": "#292F45", "sky-bottom": "#151B2C", "sky-glow": "#817BA341",
+        "tile": "#252D42", "weather-highlight": "#454F6D", "accent": "#BBB6E8",
     },
 }
 
@@ -145,11 +145,10 @@ PAGE_STYLE = """
 [data-testid="stAppViewContainer"] {
     --sky-top: #20394f;
     --sky-bottom: #101d2b;
-    --sky-glow: #d6a84f30;
+    --sky-glow: #619ddd48;
     --tile: #1c3043;
-    --weather-highlight: #4a4232;
-    --accent: #e0b45f;
-    --primary-color: #e0b45f;
+    --weather-highlight: #365d7e;
+    --accent: #91d0fa;
     --interaction-duration: 160ms;
     --interaction-ring: color-mix(in srgb, var(--accent) 32%, transparent);
     background-color: var(--sky-bottom);
@@ -262,6 +261,10 @@ PAGE_STYLE = """
 }
 .st-key-scenario-panel [data-testid="stSlider"] [data-rac]:has(> [data-testid="stSliderThumbValue"]) {
     transition: box-shadow var(--interaction-duration);
+}
+.st-key-scenario-panel [data-testid="stSlider"] {
+    --primary-color: #d6a84f;
+    accent-color: #d6a84f;
 }
 .st-key-scenario-panel [data-testid="stSlider"] [data-rac]:has(> [data-testid="stSliderThumbValue"]):has(input:focus-visible) {
     box-shadow: 0 0 0 4px var(--interaction-ring);
@@ -2248,10 +2251,10 @@ def render_prototype():
                     "The combined Heavy Rain / Snow category appeared in only 3 training hours "
                     "and no test hours. That gives the models little evidence for this scenario."
                 )
-            temp = st.slider("Temperature (°C)", TEMP_MIN_C, TEMP_MAX_C, 25.0, 1.0)
+            temp = st.slider("🌡️ Temperature (°C)", TEMP_MIN_C, TEMP_MAX_C, 25.0, 1.0)
             humidity_col, wind_col = st.columns(2)
-            humidity = humidity_col.slider("Humidity (%)", 0, 100, 60)
-            wind = wind_col.slider("Wind Speed (km/h)", 0, int(WIND_MAX_KMH), 15)
+            humidity = humidity_col.slider("💧 Humidity (%)", 0, 100, 60)
+            wind = wind_col.slider("🌬️ Wind Speed (km/h)", 0, int(WIND_MAX_KMH), 15)
             st.caption(
                 "The initial temperature, humidity and wind values are illustrative; "
                 "adjust them to the conditions you want to test."
@@ -2397,7 +2400,7 @@ def main():
         <style>
         {WEATHER_COLOR_PROPERTIES}
         [data-testid="stAppViewContainer"] {{
-            --overall-color: #E0B45F;
+            --overall-color: #91D0FA;
             --decision-tree-color: {MODEL_COLORS[DECISION_TREE]};
             --knn-color: {MODEL_COLORS[IMPROVED_KNN]};
             --kmeans-color: #9BE59B;
