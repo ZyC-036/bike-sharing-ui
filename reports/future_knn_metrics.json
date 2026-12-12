@@ -1,0 +1,1199 @@
+{
+    "model": "Future KNN",
+    "experiment_a": {
+        "evaluation": "70/30 Chronological Holdout",
+        "training": {
+            "rows": 12165,
+            "start": "2011-01-01 00:00:00",
+            "end": "2012-05-27 00:00:00"
+        },
+        "testing": {
+            "rows": 5214,
+            "start": "2012-05-27 00:00:00",
+            "end": "2012-12-31 00:00:00"
+        },
+        "selected_configuration": {
+            "feature_set": "F1",
+            "features": [
+                "hr",
+                "workingday",
+                "temp",
+                "hum",
+                "windspeed",
+                "weathersit",
+                "week_of_year"
+            ],
+            "week_encoding": "standard",
+            "hyperparameters": {
+                "knn__metric": "manhattan",
+                "knn__n_neighbors": 5,
+                "knn__weights": "distance"
+            }
+        },
+        "cross_validation": {
+            "method": "TimeSeriesSplit",
+            "folds": 5,
+            "selection_metric": "RMSE",
+            "before_tuning_rmse": 99.09183196229431,
+            "after_tuning_rmse": 98.98413762692779
+        },
+        "holdout_metrics": {
+            "RMSE": 140.44322961289086,
+            "MAE": 96.12834782360468,
+            "R2": 0.5938620933633186
+        },
+        "feature_comparison": [
+            {
+                "Feature Set": "F1",
+                "Week Encoding": "standard",
+                "Features": [
+                    "hr",
+                    "workingday",
+                    "temp",
+                    "hum",
+                    "windspeed",
+                    "weathersit",
+                    "week_of_year"
+                ],
+                "CV RMSE": 99.0918319623,
+                "CV RMSE SD": 25.4542027565,
+                "CV MAE": 67.4365978441,
+                "CV R2": 0.5517637889
+            },
+            {
+                "Feature Set": "F1",
+                "Week Encoding": "cyclical",
+                "Features": [
+                    "hr",
+                    "workingday",
+                    "temp",
+                    "hum",
+                    "windspeed",
+                    "weathersit",
+                    "week_of_year"
+                ],
+                "CV RMSE": 102.9188744645,
+                "CV RMSE SD": 27.1399006126,
+                "CV MAE": 69.268282041,
+                "CV R2": 0.5214381689
+            },
+            {
+                "Feature Set": "F3",
+                "Week Encoding": "not applicable",
+                "Features": [
+                    "hr",
+                    "workingday",
+                    "temp",
+                    "hum",
+                    "windspeed",
+                    "weathersit",
+                    "season"
+                ],
+                "CV RMSE": 104.7436485831,
+                "CV RMSE SD": 23.5442860826,
+                "CV MAE": 71.6628277369,
+                "CV R2": 0.5063153644
+            },
+            {
+                "Feature Set": "F2",
+                "Week Encoding": "standard",
+                "Features": [
+                    "hr",
+                    "workingday",
+                    "temp",
+                    "hum",
+                    "windspeed",
+                    "weathersit",
+                    "week_of_year",
+                    "season"
+                ],
+                "CV RMSE": 108.1265991894,
+                "CV RMSE SD": 23.6647486157,
+                "CV MAE": 74.7628677889,
+                "CV R2": 0.4730669436
+            },
+            {
+                "Feature Set": "F2",
+                "Week Encoding": "cyclical",
+                "Features": [
+                    "hr",
+                    "workingday",
+                    "temp",
+                    "hum",
+                    "windspeed",
+                    "weathersit",
+                    "week_of_year",
+                    "season"
+                ],
+                "CV RMSE": 111.2261392326,
+                "CV RMSE SD": 23.4348597226,
+                "CV MAE": 75.9932027573,
+                "CV R2": 0.448243948
+            }
+        ],
+        "hyperparameter_comparison": [
+            {
+                "K": 5,
+                "Weights": "distance",
+                "Metric": "manhattan",
+                "CV RMSE": 98.9841376269,
+                "CV MAE": 67.1195748572,
+                "CV R2": 0.5528407081
+            },
+            {
+                "K": 7,
+                "Weights": "distance",
+                "Metric": "manhattan",
+                "CV RMSE": 99.0918319623,
+                "CV MAE": 67.4365978441,
+                "CV R2": 0.5517637889
+            },
+            {
+                "K": 9,
+                "Weights": "distance",
+                "Metric": "manhattan",
+                "CV RMSE": 99.4293629453,
+                "CV MAE": 67.7140215175,
+                "CV R2": 0.5492610922
+            },
+            {
+                "K": 5,
+                "Weights": "uniform",
+                "Metric": "manhattan",
+                "CV RMSE": 99.6062483283,
+                "CV MAE": 67.5774642329,
+                "CV R2": 0.5477052612
+            },
+            {
+                "K": 7,
+                "Weights": "uniform",
+                "Metric": "manhattan",
+                "CV RMSE": 99.923903928,
+                "CV MAE": 68.0625695962,
+                "CV R2": 0.54501811
+            },
+            {
+                "K": 11,
+                "Weights": "distance",
+                "Metric": "manhattan",
+                "CV RMSE": 100.1755632861,
+                "CV MAE": 68.2727201243,
+                "CV R2": 0.5430766398
+            },
+            {
+                "K": 9,
+                "Weights": "uniform",
+                "Metric": "manhattan",
+                "CV RMSE": 100.372983044,
+                "CV MAE": 68.3969741819,
+                "CV R2": 0.5417056008
+            },
+            {
+                "K": 15,
+                "Weights": "distance",
+                "Metric": "manhattan",
+                "CV RMSE": 100.9545125744,
+                "CV MAE": 69.0091860144,
+                "CV R2": 0.5361199395
+            },
+            {
+                "K": 11,
+                "Weights": "uniform",
+                "Metric": "manhattan",
+                "CV RMSE": 101.2269090681,
+                "CV MAE": 69.0307664708,
+                "CV R2": 0.5345759679
+            },
+            {
+                "K": 15,
+                "Weights": "uniform",
+                "Metric": "manhattan",
+                "CV RMSE": 102.1335919594,
+                "CV MAE": 69.871882914,
+                "CV R2": 0.526348686
+            },
+            {
+                "K": 7,
+                "Weights": "distance",
+                "Metric": "euclidean",
+                "CV RMSE": 106.8197677267,
+                "CV MAE": 72.6545569182,
+                "CV R2": 0.4868605862
+            },
+            {
+                "K": 5,
+                "Weights": "distance",
+                "Metric": "euclidean",
+                "CV RMSE": 106.9686866801,
+                "CV MAE": 72.8179366204,
+                "CV R2": 0.4860931276
+            },
+            {
+                "K": 9,
+                "Weights": "distance",
+                "Metric": "euclidean",
+                "CV RMSE": 107.0490611258,
+                "CV MAE": 72.8697198499,
+                "CV R2": 0.4841873677
+            },
+            {
+                "K": 11,
+                "Weights": "distance",
+                "Metric": "euclidean",
+                "CV RMSE": 107.2434583366,
+                "CV MAE": 73.1353385957,
+                "CV R2": 0.4826922411
+            },
+            {
+                "K": 7,
+                "Weights": "uniform",
+                "Metric": "euclidean",
+                "CV RMSE": 107.4308282268,
+                "CV MAE": 73.0849249419,
+                "CV R2": 0.4815761763
+            },
+            {
+                "K": 5,
+                "Weights": "uniform",
+                "Metric": "euclidean",
+                "CV RMSE": 107.4419221957,
+                "CV MAE": 73.1565071534,
+                "CV R2": 0.482088852
+            },
+            {
+                "K": 9,
+                "Weights": "uniform",
+                "Metric": "euclidean",
+                "CV RMSE": 107.743279726,
+                "CV MAE": 73.3605766595,
+                "CV R2": 0.4780556542
+            },
+            {
+                "K": 11,
+                "Weights": "uniform",
+                "Metric": "euclidean",
+                "CV RMSE": 108.0137159732,
+                "CV MAE": 73.682934924,
+                "CV R2": 0.4759315987
+            },
+            {
+                "K": 15,
+                "Weights": "distance",
+                "Metric": "euclidean",
+                "CV RMSE": 108.0743338477,
+                "CV MAE": 73.8690755352,
+                "CV R2": 0.4745261513
+            },
+            {
+                "K": 15,
+                "Weights": "uniform",
+                "Metric": "euclidean",
+                "CV RMSE": 108.9925539402,
+                "CV MAE": 74.5278539714,
+                "CV R2": 0.4663007524
+            }
+        ]
+    },
+    "experiment_b": {
+        "evaluation": "2011-2012 Year Holdout",
+        "training": {
+            "rows": 8645,
+            "start": "2011-01-01 00:00:00",
+            "end": "2011-12-31 00:00:00"
+        },
+        "testing": {
+            "rows": 8734,
+            "start": "2012-01-01 00:00:00",
+            "end": "2012-12-31 00:00:00"
+        },
+        "selected_configuration": {
+            "feature_set": "F1",
+            "features": [
+                "hr",
+                "workingday",
+                "temp",
+                "hum",
+                "windspeed",
+                "weathersit",
+                "week_of_year"
+            ],
+            "week_encoding": "standard",
+            "hyperparameters": {
+                "knn__metric": "manhattan",
+                "knn__n_neighbors": 7,
+                "knn__weights": "distance"
+            }
+        },
+        "cross_validation": {
+            "method": "TimeSeriesSplit",
+            "folds": 5,
+            "selection_metric": "RMSE",
+            "before_tuning_rmse": 77.21699764021223,
+            "after_tuning_rmse": 77.21699764021223
+        },
+        "holdout_metrics": {
+            "RMSE": 138.7737165259224,
+            "MAE": 94.25328553457041,
+            "R2": 0.5586920047739101
+        },
+        "feature_comparison": [
+            {
+                "Feature Set": "F1",
+                "Week Encoding": "standard",
+                "Features": [
+                    "hr",
+                    "workingday",
+                    "temp",
+                    "hum",
+                    "windspeed",
+                    "weathersit",
+                    "week_of_year"
+                ],
+                "CV RMSE": 77.2169976402,
+                "CV RMSE SD": 5.7832750053,
+                "CV MAE": 52.9524193432,
+                "CV R2": 0.6414639305
+            },
+            {
+                "Feature Set": "F3",
+                "Week Encoding": "not applicable",
+                "Features": [
+                    "hr",
+                    "workingday",
+                    "temp",
+                    "hum",
+                    "windspeed",
+                    "weathersit",
+                    "season"
+                ],
+                "CV RMSE": 77.7597447492,
+                "CV RMSE SD": 6.713799018,
+                "CV MAE": 52.9599857498,
+                "CV R2": 0.6458702188
+            },
+            {
+                "Feature Set": "F1",
+                "Week Encoding": "cyclical",
+                "Features": [
+                    "hr",
+                    "workingday",
+                    "temp",
+                    "hum",
+                    "windspeed",
+                    "weathersit",
+                    "week_of_year"
+                ],
+                "CV RMSE": 77.9168558839,
+                "CV RMSE SD": 6.4247467117,
+                "CV MAE": 52.569751781,
+                "CV R2": 0.6392115596
+            },
+            {
+                "Feature Set": "F2",
+                "Week Encoding": "standard",
+                "Features": [
+                    "hr",
+                    "workingday",
+                    "temp",
+                    "hum",
+                    "windspeed",
+                    "weathersit",
+                    "week_of_year",
+                    "season"
+                ],
+                "CV RMSE": 78.5777086784,
+                "CV RMSE SD": 3.442233758,
+                "CV MAE": 54.3861100022,
+                "CV R2": 0.637609084
+            },
+            {
+                "Feature Set": "F2",
+                "Week Encoding": "cyclical",
+                "Features": [
+                    "hr",
+                    "workingday",
+                    "temp",
+                    "hum",
+                    "windspeed",
+                    "weathersit",
+                    "week_of_year",
+                    "season"
+                ],
+                "CV RMSE": 79.0026854568,
+                "CV RMSE SD": 5.2547181182,
+                "CV MAE": 54.0394617631,
+                "CV R2": 0.6376524852
+            }
+        ],
+        "hyperparameter_comparison": [
+            {
+                "K": 7,
+                "Weights": "distance",
+                "Metric": "manhattan",
+                "CV RMSE": 77.2169976402,
+                "CV MAE": 52.9524193432,
+                "CV R2": 0.6414639305
+            },
+            {
+                "K": 9,
+                "Weights": "distance",
+                "Metric": "manhattan",
+                "CV RMSE": 77.5712094316,
+                "CV MAE": 53.5501552212,
+                "CV R2": 0.6377124571
+            },
+            {
+                "K": 5,
+                "Weights": "distance",
+                "Metric": "manhattan",
+                "CV RMSE": 77.7901879774,
+                "CV MAE": 52.7441678889,
+                "CV R2": 0.6375699938
+            },
+            {
+                "K": 11,
+                "Weights": "distance",
+                "Metric": "manhattan",
+                "CV RMSE": 77.9132850234,
+                "CV MAE": 54.0206705417,
+                "CV R2": 0.6337321316
+            },
+            {
+                "K": 7,
+                "Weights": "uniform",
+                "Metric": "manhattan",
+                "CV RMSE": 78.1602954879,
+                "CV MAE": 53.7832936508,
+                "CV R2": 0.6332257834
+            },
+            {
+                "K": 9,
+                "Weights": "uniform",
+                "Metric": "manhattan",
+                "CV RMSE": 78.6596972042,
+                "CV MAE": 54.5242283951,
+                "CV R2": 0.6281644185
+            },
+            {
+                "K": 5,
+                "Weights": "uniform",
+                "Metric": "manhattan",
+                "CV RMSE": 78.6648895809,
+                "CV MAE": 53.5045833333,
+                "CV R2": 0.6298682531
+            },
+            {
+                "K": 15,
+                "Weights": "distance",
+                "Metric": "manhattan",
+                "CV RMSE": 78.8664340675,
+                "CV MAE": 55.1711058603,
+                "CV R2": 0.6252928046
+            },
+            {
+                "K": 11,
+                "Weights": "uniform",
+                "Metric": "manhattan",
+                "CV RMSE": 79.0706660933,
+                "CV MAE": 55.0438888889,
+                "CV R2": 0.6234132955
+            },
+            {
+                "K": 15,
+                "Weights": "uniform",
+                "Metric": "manhattan",
+                "CV RMSE": 80.1557611045,
+                "CV MAE": 56.2813055556,
+                "CV R2": 0.6138402391
+            },
+            {
+                "K": 7,
+                "Weights": "distance",
+                "Metric": "euclidean",
+                "CV RMSE": 87.1198439422,
+                "CV MAE": 61.1547406497,
+                "CV R2": 0.5553944199
+            },
+            {
+                "K": 9,
+                "Weights": "distance",
+                "Metric": "euclidean",
+                "CV RMSE": 87.1414722627,
+                "CV MAE": 61.5657103256,
+                "CV R2": 0.5553084446
+            },
+            {
+                "K": 11,
+                "Weights": "distance",
+                "Metric": "euclidean",
+                "CV RMSE": 87.2050751879,
+                "CV MAE": 61.8639596729,
+                "CV R2": 0.5545363882
+            },
+            {
+                "K": 7,
+                "Weights": "uniform",
+                "Metric": "euclidean",
+                "CV RMSE": 87.8216674568,
+                "CV MAE": 61.7944047619,
+                "CV R2": 0.5485811263
+            },
+            {
+                "K": 15,
+                "Weights": "distance",
+                "Metric": "euclidean",
+                "CV RMSE": 87.8546660606,
+                "CV MAE": 62.8389881739,
+                "CV R2": 0.5479582298
+            },
+            {
+                "K": 9,
+                "Weights": "uniform",
+                "Metric": "euclidean",
+                "CV RMSE": 87.9512323462,
+                "CV MAE": 62.2958179012,
+                "CV R2": 0.5474315888
+            },
+            {
+                "K": 11,
+                "Weights": "uniform",
+                "Metric": "euclidean",
+                "CV RMSE": 88.0490947738,
+                "CV MAE": 62.6250883838,
+                "CV R2": 0.5463991537
+            },
+            {
+                "K": 5,
+                "Weights": "distance",
+                "Metric": "euclidean",
+                "CV RMSE": 88.4621544839,
+                "CV MAE": 61.4356787787,
+                "CV R2": 0.5417055196
+            },
+            {
+                "K": 15,
+                "Weights": "uniform",
+                "Metric": "euclidean",
+                "CV RMSE": 88.8022753481,
+                "CV MAE": 63.6718148148,
+                "CV R2": 0.5388742847
+            },
+            {
+                "K": 5,
+                "Weights": "uniform",
+                "Metric": "euclidean",
+                "CV RMSE": 89.0715739484,
+                "CV MAE": 62.0049722222,
+                "CV R2": 0.5355955274
+            }
+        ]
+    },
+    "deployment": {
+        "model": "Future KNN",
+        "configuration_source": "Experiment B - Internal CV",
+        "feature_set": "F1",
+        "features": [
+            "hr",
+            "workingday",
+            "temp",
+            "hum",
+            "windspeed",
+            "weathersit",
+            "week_of_year"
+        ],
+        "input_feature_count": 7,
+        "transformed_feature_count": 11,
+        "week_encoding": "standard",
+        "week_definition": "min((day_of_year - 1) // 7 + 1, 52)",
+        "hyperparameters": {
+            "n_neighbors": 7,
+            "weights": "distance",
+            "metric": "manhattan"
+        },
+        "training_rows": 17379,
+        "training_start": "2011-01-01",
+        "training_end": "2012-12-31",
+        "sklearn_version": "1.9.1",
+        "independent_test_metrics": null
+    },
+    "error_analysis": {
+        "Experiment A": {
+            "hour": [
+                {
+                    "hr": 0,
+                    "Records": 217,
+                    "Actual_Mean": 74.5391705069,
+                    "Predicted_Mean": 59.0106849683,
+                    "MAE": 29.332216245,
+                    "Mean_Residual": 15.5284855386,
+                    "RMSE": 39.1518802293
+                },
+                {
+                    "hr": 1,
+                    "Records": 216,
+                    "Actual_Mean": 45.5694444444,
+                    "Predicted_Mean": 40.2283900941,
+                    "MAE": 19.8420059224,
+                    "Mean_Residual": 5.3410543503,
+                    "RMSE": 27.7398015321
+                },
+                {
+                    "hr": 2,
+                    "Records": 217,
+                    "Actual_Mean": 30.2534562212,
+                    "Predicted_Mean": 25.7546798054,
+                    "MAE": 13.123965967,
+                    "Mean_Residual": 4.4987764158,
+                    "RMSE": 20.6552794364
+                },
+                {
+                    "hr": 3,
+                    "Records": 214,
+                    "Actual_Mean": 14.8785046729,
+                    "Predicted_Mean": 14.8711225629,
+                    "MAE": 7.2850533696,
+                    "Mean_Residual": 0.00738211,
+                    "RMSE": 12.7004924485
+                },
+                {
+                    "hr": 4,
+                    "Records": 216,
+                    "Actual_Mean": 8.8796296296,
+                    "Predicted_Mean": 16.1631626011,
+                    "MAE": 9.5192965892,
+                    "Mean_Residual": -7.2835329715,
+                    "RMSE": 23.2593487064
+                },
+                {
+                    "hr": 5,
+                    "Records": 217,
+                    "Actual_Mean": 29.33640553,
+                    "Predicted_Mean": 40.6964521987,
+                    "MAE": 20.6593541975,
+                    "Mean_Residual": -11.3600466688,
+                    "RMSE": 32.6702795097
+                },
+                {
+                    "hr": 6,
+                    "Records": 217,
+                    "Actual_Mean": 107.1152073733,
+                    "Predicted_Mean": 89.0056396163,
+                    "MAE": 41.3376067607,
+                    "Mean_Residual": 18.109567757,
+                    "RMSE": 52.4149859392
+                },
+                {
+                    "hr": 7,
+                    "Records": 217,
+                    "Actual_Mean": 301.2488479263,
+                    "Predicted_Mean": 181.6535135163,
+                    "MAE": 134.4502487244,
+                    "Mean_Residual": 119.59533441,
+                    "RMSE": 166.5724579847
+                },
+                {
+                    "hr": 8,
+                    "Records": 217,
+                    "Actual_Mean": 491.3824884793,
+                    "Predicted_Mean": 270.1093541842,
+                    "MAE": 242.0788779757,
+                    "Mean_Residual": 221.2731342951,
+                    "RMSE": 287.7707455026
+                },
+                {
+                    "hr": 9,
+                    "Records": 217,
+                    "Actual_Mean": 296.7603686636,
+                    "Predicted_Mean": 210.2291396232,
+                    "MAE": 100.5357064776,
+                    "Mean_Residual": 86.5312290404,
+                    "RMSE": 116.2267653644
+                },
+                {
+                    "hr": 10,
+                    "Records": 217,
+                    "Actual_Mean": 241.2258064516,
+                    "Predicted_Mean": 180.0253886324,
+                    "MAE": 70.9350275892,
+                    "Mean_Residual": 61.2004178193,
+                    "RMSE": 88.717785779
+                },
+                {
+                    "hr": 11,
+                    "Records": 217,
+                    "Actual_Mean": 288.0368663594,
+                    "Predicted_Mean": 198.5640706911,
+                    "MAE": 93.298125942,
+                    "Mean_Residual": 89.4727956684,
+                    "RMSE": 115.3917968113
+                },
+                {
+                    "hr": 12,
+                    "Records": 217,
+                    "Actual_Mean": 350.1889400922,
+                    "Predicted_Mean": 224.8236521384,
+                    "MAE": 130.5023567355,
+                    "Mean_Residual": 125.3652879538,
+                    "RMSE": 152.8252391534
+                },
+                {
+                    "hr": 13,
+                    "Records": 218,
+                    "Actual_Mean": 345.380733945,
+                    "Predicted_Mean": 227.9900270038,
+                    "MAE": 122.0807302145,
+                    "Mean_Residual": 117.3907069411,
+                    "RMSE": 147.2335502105
+                },
+                {
+                    "hr": 14,
+                    "Records": 218,
+                    "Actual_Mean": 328.8669724771,
+                    "Predicted_Mean": 227.5655582885,
+                    "MAE": 109.462579531,
+                    "Mean_Residual": 101.3014141886,
+                    "RMSE": 134.2897601857
+                },
+                {
+                    "hr": 15,
+                    "Records": 218,
+                    "Actual_Mean": 341.5137614679,
+                    "Predicted_Mean": 243.7504304304,
+                    "MAE": 110.2419691728,
+                    "Mean_Residual": 97.7633310375,
+                    "RMSE": 137.858135325
+                },
+                {
+                    "hr": 16,
+                    "Records": 218,
+                    "Actual_Mean": 427.1376146789,
+                    "Predicted_Mean": 303.5858515237,
+                    "MAE": 139.2818416939,
+                    "Mean_Residual": 123.5517631552,
+                    "RMSE": 160.411105526
+                },
+                {
+                    "hr": 17,
+                    "Records": 218,
+                    "Actual_Mean": 627.0550458716,
+                    "Predicted_Mean": 377.4493992056,
+                    "MAE": 263.3539148264,
+                    "Mean_Residual": 249.6056466659,
+                    "RMSE": 301.3906991692
+                },
+                {
+                    "hr": 18,
+                    "Records": 218,
+                    "Actual_Mean": 572.7201834862,
+                    "Predicted_Mean": 369.5474952799,
+                    "MAE": 223.2572462147,
+                    "Mean_Residual": 203.1726882064,
+                    "RMSE": 256.2025452539
+                },
+                {
+                    "hr": 19,
+                    "Records": 218,
+                    "Actual_Mean": 424.1330275229,
+                    "Predicted_Mean": 307.3217136848,
+                    "MAE": 137.337160025,
+                    "Mean_Residual": 116.8113138381,
+                    "RMSE": 155.518544121
+                },
+                {
+                    "hr": 20,
+                    "Records": 218,
+                    "Actual_Mean": 311.7339449541,
+                    "Predicted_Mean": 228.7616879913,
+                    "MAE": 98.9933655119,
+                    "Mean_Residual": 82.9722569629,
+                    "RMSE": 116.3138035963
+                },
+                {
+                    "hr": 21,
+                    "Records": 218,
+                    "Actual_Mean": 233.9541284404,
+                    "Predicted_Mean": 171.4836062801,
+                    "MAE": 77.1105377706,
+                    "Mean_Residual": 62.4705221603,
+                    "RMSE": 92.3368107066
+                },
+                {
+                    "hr": 22,
+                    "Records": 218,
+                    "Actual_Mean": 176.7844036697,
+                    "Predicted_Mean": 129.3250102152,
+                    "MAE": 62.3019308435,
+                    "Mean_Residual": 47.4593934545,
+                    "RMSE": 77.2783662083
+                },
+                {
+                    "hr": 23,
+                    "Records": 218,
+                    "Actual_Mean": 121.5091743119,
+                    "Predicted_Mean": 85.5330269962,
+                    "MAE": 47.2445782935,
+                    "Mean_Residual": 35.9761473157,
+                    "RMSE": 59.8140260032
+                }
+            ],
+            "season": [
+                {
+                    "season": 1,
+                    "Records": 262,
+                    "Actual_Mean": 78.6564885496,
+                    "Predicted_Mean": 108.2669427112,
+                    "MAE": 48.4579048021,
+                    "Mean_Residual": -29.6104541616,
+                    "RMSE": 69.505296873
+                },
+                {
+                    "season": 2,
+                    "Records": 598,
+                    "Actual_Mean": 283.483277592,
+                    "Predicted_Mean": 212.0990192292,
+                    "MAE": 84.6788864752,
+                    "Mean_Residual": 71.3842583628,
+                    "RMSE": 122.4087981039
+                },
+                {
+                    "season": 3,
+                    "Records": 2256,
+                    "Actual_Mean": 284.3435283688,
+                    "Predicted_Mean": 192.9627472609,
+                    "MAE": 99.7209982135,
+                    "Mean_Residual": 91.3807811079,
+                    "RMSE": 142.5700373162
+                },
+                {
+                    "season": 4,
+                    "Records": 2098,
+                    "Actual_Mean": 245.6987607245,
+                    "Predicted_Mean": 156.5942059395,
+                    "MAE": 101.4817389953,
+                    "Mean_Residual": 89.104554785,
+                    "RMSE": 149.2920422645
+                }
+            ],
+            "workingday": [
+                {
+                    "workingday": 0,
+                    "Records": 1677,
+                    "Actual_Mean": 242.6016696482,
+                    "Predicted_Mean": 174.7939997528,
+                    "MAE": 86.1032385944,
+                    "Mean_Residual": 67.8076698954,
+                    "RMSE": 122.4346564019
+                },
+                {
+                    "workingday": 1,
+                    "Records": 3537,
+                    "Actual_Mean": 265.8306474413,
+                    "Predicted_Mean": 176.9664169594,
+                    "MAE": 100.8815590697,
+                    "Mean_Residual": 88.8642304819,
+                    "RMSE": 148.218964655
+                }
+            ]
+        },
+        "Experiment B": {
+            "hour": [
+                {
+                    "hr": 0,
+                    "Records": 365,
+                    "Actual_Mean": 64.6301369863,
+                    "Predicted_Mean": 50.7420497545,
+                    "MAE": 26.2738621422,
+                    "Mean_Residual": 13.8880872318,
+                    "RMSE": 35.3841789326
+                },
+                {
+                    "hr": 1,
+                    "Records": 364,
+                    "Actual_Mean": 40.1263736264,
+                    "Predicted_Mean": 34.2769122447,
+                    "MAE": 18.5838466155,
+                    "Mean_Residual": 5.8494613817,
+                    "RMSE": 26.0342841581
+                },
+                {
+                    "hr": 2,
+                    "Records": 363,
+                    "Actual_Mean": 26.696969697,
+                    "Predicted_Mean": 23.1966791495,
+                    "MAE": 12.9083025592,
+                    "Mean_Residual": 3.5002905475,
+                    "RMSE": 20.0566384929
+                },
+                {
+                    "hr": 3,
+                    "Records": 355,
+                    "Actual_Mean": 13.3323943662,
+                    "Predicted_Mean": 15.3508973732,
+                    "MAE": 8.2171923926,
+                    "Mean_Residual": -2.018503007,
+                    "RMSE": 15.0447296898
+                },
+                {
+                    "hr": 4,
+                    "Records": 360,
+                    "Actual_Mean": 7.2527777778,
+                    "Predicted_Mean": 18.8324776238,
+                    "MAE": 12.8980299456,
+                    "Mean_Residual": -11.579699846,
+                    "RMSE": 25.3584737309
+                },
+                {
+                    "hr": 5,
+                    "Records": 364,
+                    "Actual_Mean": 25.010989011,
+                    "Predicted_Mean": 37.7286009087,
+                    "MAE": 19.6970157614,
+                    "Mean_Residual": -12.7176118977,
+                    "RMSE": 31.8104647331
+                },
+                {
+                    "hr": 6,
+                    "Records": 364,
+                    "Actual_Mean": 94.3159340659,
+                    "Predicted_Mean": 77.8344337391,
+                    "MAE": 36.3518690166,
+                    "Mean_Residual": 16.4815003269,
+                    "RMSE": 46.2356899317
+                },
+                {
+                    "hr": 7,
+                    "Records": 364,
+                    "Actual_Mean": 267.1456043956,
+                    "Predicted_Mean": 145.8378786769,
+                    "MAE": 133.896825749,
+                    "Mean_Residual": 121.3077257187,
+                    "RMSE": 165.9270760722
+                },
+                {
+                    "hr": 8,
+                    "Records": 364,
+                    "Actual_Mean": 454.7637362637,
+                    "Predicted_Mean": 216.8385689144,
+                    "MAE": 250.0269290583,
+                    "Mean_Residual": 237.9251673493,
+                    "RMSE": 295.959528719
+                },
+                {
+                    "hr": 9,
+                    "Records": 364,
+                    "Actual_Mean": 274.5934065934,
+                    "Predicted_Mean": 184.4966333769,
+                    "MAE": 99.507438989,
+                    "Mean_Residual": 90.0967732166,
+                    "RMSE": 113.5832081842
+                },
+                {
+                    "hr": 10,
+                    "Records": 364,
+                    "Actual_Mean": 216.3351648352,
+                    "Predicted_Mean": 157.8352196142,
+                    "MAE": 67.4937515116,
+                    "Mean_Residual": 58.499945221,
+                    "RMSE": 88.5298388091
+                },
+                {
+                    "hr": 11,
+                    "Records": 364,
+                    "Actual_Mean": 260.2252747253,
+                    "Predicted_Mean": 169.8432012532,
+                    "MAE": 94.2223394228,
+                    "Mean_Residual": 90.3820734721,
+                    "RMSE": 116.7661087243
+                },
+                {
+                    "hr": 12,
+                    "Records": 364,
+                    "Actual_Mean": 316.5274725275,
+                    "Predicted_Mean": 188.8561718135,
+                    "MAE": 131.0944188408,
+                    "Mean_Residual": 127.671300714,
+                    "RMSE": 153.6599403977
+                },
+                {
+                    "hr": 13,
+                    "Records": 365,
+                    "Actual_Mean": 316.6575342466,
+                    "Predicted_Mean": 195.5508647377,
+                    "MAE": 124.9223806839,
+                    "Mean_Residual": 121.1066695088,
+                    "RMSE": 149.4146934541
+                },
+                {
+                    "hr": 14,
+                    "Records": 365,
+                    "Actual_Mean": 299.095890411,
+                    "Predicted_Mean": 197.835747124,
+                    "MAE": 108.6619691738,
+                    "Mean_Residual": 101.2601432869,
+                    "RMSE": 135.7944038267
+                },
+                {
+                    "hr": 15,
+                    "Records": 365,
+                    "Actual_Mean": 313.8602739726,
+                    "Predicted_Mean": 213.3992981095,
+                    "MAE": 109.4420649447,
+                    "Mean_Residual": 100.4609758631,
+                    "RMSE": 138.3841177829
+                },
+                {
+                    "hr": 16,
+                    "Records": 365,
+                    "Actual_Mean": 389.3863013699,
+                    "Predicted_Mean": 261.910050068,
+                    "MAE": 136.5148995371,
+                    "Mean_Residual": 127.4762513019,
+                    "RMSE": 158.2381950362
+                },
+                {
+                    "hr": 17,
+                    "Records": 365,
+                    "Actual_Mean": 573.2273972603,
+                    "Predicted_Mean": 325.6945817926,
+                    "MAE": 257.5379417084,
+                    "Mean_Residual": 247.5328154677,
+                    "RMSE": 290.9198091485
+                },
+                {
+                    "hr": 18,
+                    "Records": 365,
+                    "Actual_Mean": 528.1835616438,
+                    "Predicted_Mean": 319.7721412363,
+                    "MAE": 220.6768596575,
+                    "Mean_Residual": 208.4114204075,
+                    "RMSE": 253.2082586348
+                },
+                {
+                    "hr": 19,
+                    "Records": 365,
+                    "Actual_Mean": 386.2657534247,
+                    "Predicted_Mean": 272.2028799839,
+                    "MAE": 128.2412018384,
+                    "Mean_Residual": 114.0628734408,
+                    "RMSE": 146.8972322531
+                },
+                {
+                    "hr": 20,
+                    "Records": 365,
+                    "Actual_Mean": 278.7178082192,
+                    "Predicted_Mean": 203.466354689,
+                    "MAE": 88.4783605916,
+                    "Mean_Residual": 75.2514535301,
+                    "RMSE": 105.3219470202
+                },
+                {
+                    "hr": 21,
+                    "Records": 365,
+                    "Actual_Mean": 209.7808219178,
+                    "Predicted_Mean": 149.4461046626,
+                    "MAE": 72.1134062437,
+                    "Mean_Residual": 60.3347172553,
+                    "RMSE": 85.6130521008
+                },
+                {
+                    "hr": 22,
+                    "Records": 365,
+                    "Actual_Mean": 158.7260273973,
+                    "Predicted_Mean": 109.3371200239,
+                    "MAE": 58.3415009328,
+                    "Mean_Residual": 49.3889073733,
+                    "RMSE": 71.9383565657
+                },
+                {
+                    "hr": 23,
+                    "Records": 365,
+                    "Actual_Mean": 106.3698630137,
+                    "Predicted_Mean": 73.6201024394,
+                    "MAE": 42.0662200057,
+                    "Mean_Residual": 32.7497605743,
+                    "RMSE": 54.6527433041
+                }
+            ],
+            "season": [
+                {
+                    "season": 1,
+                    "Records": 2174,
+                    "Actual_Mean": 147.8141674333,
+                    "Predicted_Mean": 88.2132595279,
+                    "MAE": 73.1590466537,
+                    "Mean_Residual": 59.6009079054,
+                    "RMSE": 109.7770156849
+                },
+                {
+                    "season": 2,
+                    "Records": 2206,
+                    "Actual_Mean": 258.9632819583,
+                    "Predicted_Mean": 169.7733257031,
+                    "MAE": 101.5289930526,
+                    "Mean_Residual": 89.1899562552,
+                    "RMSE": 146.6783927043
+                },
+                {
+                    "season": 3,
+                    "Records": 2256,
+                    "Actual_Mean": 284.3435283688,
+                    "Predicted_Mean": 192.3372019533,
+                    "MAE": 100.3924804313,
+                    "Mean_Residual": 92.0063264155,
+                    "RMSE": 144.0415050017
+                },
+                {
+                    "season": 4,
+                    "Records": 2098,
+                    "Actual_Mean": 245.6987607245,
+                    "Predicted_Mean": 156.4868403889,
+                    "MAE": 101.8598827011,
+                    "Mean_Residual": 89.2119203356,
+                    "RMSE": 150.8370163076
+                }
+            ],
+            "workingday": [
+                {
+                    "workingday": 0,
+                    "Records": 2780,
+                    "Actual_Mean": 220.6582733813,
+                    "Predicted_Mean": 149.1364897811,
+                    "MAE": 85.2554915328,
+                    "Mean_Residual": 71.5217836002,
+                    "RMSE": 122.8986575709
+                },
+                {
+                    "workingday": 1,
+                    "Records": 5954,
+                    "Actual_Mean": 241.2069197178,
+                    "Predicted_Mean": 153.4965166049,
+                    "MAE": 98.4544725223,
+                    "Mean_Residual": 87.7104031129,
+                    "RMSE": 145.5944059784
+                }
+            ]
+        }
+    },
+    "prediction_bias": [
+        {
+            "Experiment": "Experiment A",
+            "Actual Mean": 258.35941695435366,
+            "Predicted Mean": 176.26769358859408,
+            "Mean Residual": 82.09172336575958,
+            "Prediction Tendency": "Underprediction"
+        },
+        {
+            "Experiment": "Experiment B",
+            "Actual Mean": 234.6663613464621,
+            "Predicted Mean": 152.10873614119626,
+            "Mean Residual": 82.55762520526582,
+            "Prediction Tendency": "Underprediction"
+        }
+    ],
+    "limitations": [
+        "Training data covers only 2011 and 2012.",
+        "Future estimates are not validated against observed 2027 demand.",
+        "Both holdout experiments show underprediction.",
+        "No independent test score is available for the full-data deployment model."
+    ]
+}
