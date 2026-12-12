@@ -243,6 +243,9 @@ PAGE_STYLE = """
 .st-key-forecast-mode [role="radiogroup"] label:has(input:checked) p {
     font-weight: 700;
 }
+.st-key-forecast-mode [role="radiogroup"] input[type="radio"] {
+    accent-color: #5da9e9;
+}
 .st-key-scenario-panel :is(
     [data-testid="stTextInputRootElement"],
     [data-testid="stDateInputField"],
@@ -263,8 +266,8 @@ PAGE_STYLE = """
     transition: box-shadow var(--interaction-duration);
 }
 .st-key-scenario-panel [data-testid="stSlider"] {
-    --primary-color: #d6a84f;
-    accent-color: #d6a84f;
+    --primary-color: #5da9e9;
+    accent-color: #5da9e9;
 }
 .st-key-scenario-panel [data-testid="stSlider"] [data-rac]:has(> [data-testid="stSliderThumbValue"]):has(input:focus-visible) {
     box-shadow: 0 0 0 4px var(--interaction-ring);
